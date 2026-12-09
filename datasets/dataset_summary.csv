@@ -1,0 +1,15 @@
+dataset,row_count,column_count,duplicate_rows,missing_cells
+component_master.csv,15,3,0,0
+engineering_change_impact.csv,4,18,0,0
+engineering_changes.csv,4,9,0,0
+erp_inventory.csv,15,6,0,0
+mrp_results.csv,30,14,0,0
+plm_bom_revision_A.csv,15,5,0,0
+plm_bom_revision_B.csv,15,5,0,0
+plm_bom_revision_history.csv,30,5,0,0
+procurement_recommendations.csv,15,6,0,0
+product_master.csv,3,3,0,0
+production_orders.csv,3,4,0,0
+purchase_orders.csv,15,7,0,0
+supplier_master.csv,3,3,0,0
+supplier_performance.csv,3,6,0,0

@@ -1,0 +1,16 @@
+component_id,component_name,unit_cost
+COMP-001,Gearbox Housing,1200
+COMP-002,Input Shaft,850
+COMP-003,Bearing,250
+COMP-004,Gear,600
+COMP-005,Fasteners,15
+COMP-006,Pump Housing,1100
+COMP-007,Hydraulic Cylinder,1800
+COMP-008,Pump Impeller,950
+COMP-009,Pump Motor,2200
+COMP-010,Conveyor Frame,1400
+COMP-011,Roller,450
+COMP-012,Conveyor Belt,300
+COMP-013,Drive Motor,2100
+COMP-014,Coupling,400
+COMP-015,Mounting Bracket,180

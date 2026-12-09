@@ -1,0 +1,4 @@
+supplier_id,supplier_name,lead_time_days,on_time_delivery_percent,quality_acceptance_percent,performance_status
+SUP-001,Alpha Components,7,94,98,GOOD
+SUP-002,Precision Industries,14,82,95,REVIEW
+SUP-003,Global Manufacturing,21,88,91,REVIEW

@@ -1,0 +1,5 @@
+eco_id,product_id,component_id,old_quantity,new_quantity,change_reason,old_revision,new_revision,eco_status
+ECO-001,PROD-001,COMP-003,2,3,Bearing design improvement,A,B,Released
+ECO-002,PROD-001,COMP-005,8,10,Fastener specification change,A,B,Released
+ECO-003,PROD-002,COMP-007,2,3,Hydraulic capacity improvement,A,B,Released
+ECO-004,PROD-003,COMP-011,4,5,Roller performance improvement,A,B,Released

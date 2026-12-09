@@ -1,0 +1,16 @@
+component_id,total_required_quantity,net_shortage,mrp_status,recommendation,priority
+COMP-001,30,4,SHORTAGE,Raise or expedite purchase order,HIGH
+COMP-002,30,10,SHORTAGE,Raise or expedite purchase order,HIGH
+COMP-003,90,71,SHORTAGE,Raise or expedite purchase order,HIGH
+COMP-004,60,31,SHORTAGE,Raise or expedite purchase order,HIGH
+COMP-005,300,192,SHORTAGE,Raise or expedite purchase order,HIGH
+COMP-006,20,2,SHORTAGE,Raise or expedite purchase order,HIGH
+COMP-007,60,50,SHORTAGE,Raise or expedite purchase order,HIGH
+COMP-008,20,0,COVERED,No immediate purchase required,NORMAL
+COMP-009,20,11,SHORTAGE,Raise or expedite purchase order,HIGH
+COMP-010,25,0,COVERED,No immediate purchase required,NORMAL
+COMP-011,125,92,SHORTAGE,Raise or expedite purchase order,HIGH
+COMP-012,25,12,SHORTAGE,Raise or expedite purchase order,HIGH
+COMP-013,25,14,SHORTAGE,Raise or expedite purchase order,HIGH
+COMP-014,50,21,SHORTAGE,Raise or expedite purchase order,HIGH
+COMP-015,80,61,SHORTAGE,Raise or expedite purchase order,HIGH

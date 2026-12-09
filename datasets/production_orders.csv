@@ -1,0 +1,4 @@
+production_order_id,product_id,planned_quantity,production_status
+PRD-001,PROD-001,30,Planned
+PRD-002,PROD-002,20,Released
+PRD-003,PROD-003,25,Planned

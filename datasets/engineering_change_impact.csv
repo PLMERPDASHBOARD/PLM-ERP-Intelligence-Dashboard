@@ -1,0 +1,5 @@
+eco_id,product_id,component_id,old_quantity,new_quantity,change_reason,old_revision,new_revision,eco_status,planned_quantity,quantity_change_per_product,additional_material_requirement,additional_material_cost,total_required_quantity,net_shortage,mrp_status,material_coverage_percent,impact_priority
+ECO-001,PROD-001,COMP-003,2,3,Bearing design improvement,A,B,Released,30,1,30,7500,90,71,SHORTAGE,21.11,HIGH
+ECO-002,PROD-001,COMP-005,8,10,Fastener specification change,A,B,Released,30,2,60,900,300,192,SHORTAGE,36.0,HIGH
+ECO-003,PROD-002,COMP-007,2,3,Hydraulic capacity improvement,A,B,Released,20,1,20,36000,60,50,SHORTAGE,16.67,HIGH
+ECO-004,PROD-003,COMP-011,4,5,Roller performance improvement,A,B,Released,25,1,25,11250,125,92,SHORTAGE,26.4,HIGH

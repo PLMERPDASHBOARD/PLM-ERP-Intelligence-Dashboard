@@ -1,0 +1,16 @@
+component_id,component_name,available_stock,reserved_stock,reorder_level,warehouse
+COMP-001,Gearbox Housing,20,2,20,MAIN-WH
+COMP-002,Input Shaft,15,3,20,MAIN-WH
+COMP-003,Bearing,18,2,20,MAIN-WH
+COMP-004,Gear,25,4,20,MAIN-WH
+COMP-005,Fasteners,100,10,20,MAIN-WH
+COMP-006,Pump Housing,12,2,20,MAIN-WH
+COMP-007,Hydraulic Cylinder,10,3,20,MAIN-WH
+COMP-008,Pump Impeller,15,2,20,MAIN-WH
+COMP-009,Pump Motor,8,2,20,MAIN-WH
+COMP-010,Conveyor Frame,20,3,20,MAIN-WH
+COMP-011,Roller,30,5,20,MAIN-WH
+COMP-012,Conveyor Belt,12,2,20,MAIN-WH
+COMP-013,Drive Motor,10,2,20,MAIN-WH
+COMP-014,Coupling,25,4,20,MAIN-WH
+COMP-015,Mounting Bracket,18,2,20,MAIN-WH
