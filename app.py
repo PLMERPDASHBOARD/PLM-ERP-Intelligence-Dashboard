@@ -1,303 +1,712 @@
 
-from pathlib import Path
-
-import pandas as pd
 import streamlit as st
+import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
+from pathlib import Path
 
 # --------------------------------------------------
 # PAGE CONFIGURATION
 # --------------------------------------------------
+
 st.set_page_config(
-    page_title="PLM–ERP Intelligence Dashboard",
+    page_title="PLM-ERP Intelligence Dashboard",
     page_icon="🏭",
     layout="wide"
 )
 
-DATA_DIR = Path(__file__).parent / "datasets"
+BASE_DIR = Path(__file__).parent
+DATA_DIR = BASE_DIR / "datasets"
+
+st.markdown("""
+<style>
+.main {
+    background-color: #f7f9fc;
+}
+.block-container {
+    padding-top: 1.5rem;
+}
+[data-testid="stMetric"] {
+    background-color: white;
+    border: 1px solid #e5eaf2;
+    padding: 15px;
+    border-radius: 10px;
+}
+</style>
+""", unsafe_allow_html=True)
 
 
 # --------------------------------------------------
 # DATA LOADING
 # --------------------------------------------------
+
 @st.cache_data
 def load_data(filename):
     path = DATA_DIR / filename
+
     if path.exists():
-        return pd.read_csv(path)
+        try:
+            return pd.read_csv(path)
+        except Exception:
+            return pd.DataFrame()
+
     return pd.DataFrame()
 
 
-mrp = load_data("mrp_results.csv")
-inventory = load_data("erp_inventory.csv")
-eco = load_data("engineering_change_impact.csv")
-recommendations = load_data("procurement_recommendations.csv")
-products = load_data("product_master.csv")
-suppliers = load_data("supplier_performance.csv")
-bom_a = load_data("plm_bom_revision_A.csv")
-bom_b = load_data("plm_bom_revision_B.csv")
+files = {
+    "Product Master": "product_master.csv",
+    "Component Master": "component_master.csv",
+    "ERP Inventory": "erp_inventory.csv",
+    "PLM BOM Revision A": "plm_bom_revision_A.csv",
+    "PLM BOM Revision B": "plm_bom_revision_B.csv",
+    "BOM Revision History": "plm_bom_revision_history.csv",
+    "MRP Results": "mrp_results.csv",
+    "Engineering Changes": "engineering_changes.csv",
+    "Engineering Change Impact": "engineering_change_impact.csv",
+    "Purchase Orders": "purchase_orders.csv",
+    "Procurement Recommendations": "procurement_recommendations.csv",
+    "Production Orders": "production_orders.csv",
+    "Supplier Master": "supplier_master.csv",
+    "Supplier Performance": "supplier_performance.csv",
+    "Dataset Summary": "dataset_summary.csv"
+}
+
+data = {
+    name: load_data(filename)
+    for name, filename in files.items()
+}
 
 
 # --------------------------------------------------
-# DASHBOARD HEADER
+# HELPER FUNCTIONS
 # --------------------------------------------------
-st.title("🏭 PLM–ERP INTELLIGENCE")
-st.subheader("Manufacturing Intelligence Dashboard")
-st.caption(
-    "Material Planning  |  Engineering Change Impact  |  Risk Prioritization"
+
+def find_column(df, possible_names):
+    if df.empty:
+        return None
+
+    lookup = {str(col).lower().replace(" ", "_"): col for col in df.columns}
+
+    for name in possible_names:
+        key = name.lower().replace(" ", "_")
+        if key in lookup:
+            return lookup[key]
+
+    return None
+
+
+def display_dataset(df, title):
+    st.markdown(f"#### {title}")
+
+    if df.empty:
+        st.info("No data available.")
+        return
+
+    st.dataframe(df, use_container_width=True, hide_index=True)
+
+
+def show_metric(df, candidates, label, format_type="number"):
+    col = find_column(df, candidates)
+
+    if col is None or df.empty:
+        st.metric(label, "N/A")
+        return
+
+    values = pd.to_numeric(df[col], errors="coerce").dropna()
+
+    if values.empty:
+        st.metric(label, "N/A")
+    elif format_type == "percent":
+        st.metric(label, f"{values.mean():.1f}%")
+    else:
+        st.metric(label, f"{values.sum():,.0f}")
+
+
+# --------------------------------------------------
+# SIDEBAR
+# --------------------------------------------------
+
+st.sidebar.title("🏭 PLM–ERP Intelligence")
+
+page = st.sidebar.radio(
+    "Navigation",
+    [
+        "Executive Dashboard",
+        "Material Planning & MRP",
+        "Engineering Change Impact",
+        "Procurement Recommendations",
+        "Supplier Performance",
+        "PLM & ERP File Upload",
+        "Technical Data Explorer",
+        "About Project"
+    ]
 )
+
+st.sidebar.divider()
+
+st.sidebar.caption("Data Source: Synthetic Demonstration Dataset")
+st.sidebar.caption("Developed by Tejeshwini")
+
+
+# --------------------------------------------------
+# HEADER
+# --------------------------------------------------
+
+st.title("PLM–ERP INTELLIGENCE")
+st.subheader("Manufacturing Intelligence Dashboard")
+
+st.caption(
+    "Material Planning | Engineering Change Impact | "
+    "Procurement Prioritization | Supplier Performance"
+)
+
 st.markdown("**Developed by Tejeshwini**")
 st.divider()
 
 
 # --------------------------------------------------
-# CHECK DATA AVAILABILITY
+# EXECUTIVE DASHBOARD
 # --------------------------------------------------
-if mrp.empty:
-    st.error(
-        "MRP dataset not found. Please check that the CSV files "
-        "are available inside the datasets folder."
+
+if page == "Executive Dashboard":
+
+    st.header("Executive Overview")
+
+    inventory = data["ERP Inventory"]
+    mrp = data["MRP Results"]
+    components = data["Component Master"]
+    changes = data["Engineering Changes"]
+
+    c1, c2, c3, c4 = st.columns(4)
+
+    c1.metric(
+        "Total Components",
+        len(components) if not components.empty else 0
     )
-    st.stop()
 
+    shortage_col = find_column(
+        mrp,
+        ["shortage_qty", "net_shortage", "material_shortage"]
+    )
 
-# --------------------------------------------------
-# SIDEBAR FILTERS
-# --------------------------------------------------
-st.sidebar.title("Dashboard Controls")
-
-revisions = (
-    sorted(mrp["bom_revision"].dropna().unique().tolist())
-    if "bom_revision" in mrp.columns
-    else []
-)
-
-selected_revision = st.sidebar.selectbox(
-    "BOM Revision",
-    revisions,
-    index=len(revisions) - 1 if revisions else 0
-) if revisions else None
-
-filtered_mrp = mrp.copy()
-
-if selected_revision and "bom_revision" in filtered_mrp.columns:
-    filtered_mrp = filtered_mrp[
-        filtered_mrp["bom_revision"] == selected_revision
-    ]
-
-st.sidebar.caption("Data source: Generated PLM–ERP demonstration datasets")
-
-
-# --------------------------------------------------
-# KPI CALCULATIONS
-# --------------------------------------------------
-total_components = (
-    filtered_mrp["component_id"].nunique()
-    if "component_id" in filtered_mrp.columns else len(filtered_mrp)
-)
-
-shortage_rows = (
-    filtered_mrp[
-        filtered_mrp["mrp_status"].astype(str).str.upper() == "SHORTAGE"
-    ]
-    if "mrp_status" in filtered_mrp.columns
-    else pd.DataFrame()
-)
-
-shortage_count = (
-    shortage_rows["component_id"].nunique()
-    if "component_id" in shortage_rows.columns else len(shortage_rows)
-)
-
-total_shortage = (
-    pd.to_numeric(filtered_mrp["net_shortage"], errors="coerce").fillna(0).sum()
-    if "net_shortage" in filtered_mrp.columns else 0
-)
-
-average_coverage = (
-    pd.to_numeric(
-        filtered_mrp["material_coverage_percent"], errors="coerce"
-    ).mean()
-    if "material_coverage_percent" in filtered_mrp.columns else 0
-)
-
-eco_count = len(eco)
-
-
-# --------------------------------------------------
-# KPI CARDS
-# --------------------------------------------------
-st.subheader("Executive Overview")
-
-c1, c2, c3, c4 = st.columns(4)
-
-c1.metric("Components Analysed", f"{total_components}")
-c2.metric("Components in Shortage", f"{shortage_count}")
-c3.metric("Total Material Shortage", f"{total_shortage:,.0f}")
-c4.metric("Average Material Coverage", f"{average_coverage:.1f}%")
-
-st.divider()
-
-
-# --------------------------------------------------
-# MATERIAL PLANNING ANALYSIS
-# --------------------------------------------------
-st.subheader("1. Material Planning and MRP Analysis")
-
-left, right = st.columns(2)
-
-with left:
-    if not filtered_mrp.empty and "net_shortage" in filtered_mrp.columns:
-        chart_data = filtered_mrp.copy()
-        chart_data["net_shortage"] = pd.to_numeric(
-            chart_data["net_shortage"], errors="coerce"
+    if shortage_col:
+        shortage_values = pd.to_numeric(
+            mrp[shortage_col], errors="coerce"
         ).fillna(0)
 
-        chart_data = chart_data.sort_values(
-            "net_shortage", ascending=False
-        ).head(10)
+        shortage_count = int((shortage_values > 0).sum())
+        shortage_total = shortage_values.sum()
+    else:
+        shortage_count = 0
+        shortage_total = 0
 
-        fig = px.bar(
+    c2.metric("Shortage Records", shortage_count)
+    c3.metric("Total Material Shortage", f"{shortage_total:,.0f}")
+    c4.metric(
+        "Engineering Changes",
+        len(changes) if not changes.empty else 0
+    )
+
+    st.divider()
+
+    st.subheader("Material Risk Overview")
+
+    if not mrp.empty and shortage_col:
+
+        chart_data = mrp.copy()
+        chart_data[shortage_col] = pd.to_numeric(
+            chart_data[shortage_col], errors="coerce"
+        ).fillna(0)
+
+        component_col = find_column(
             chart_data,
-            x="component_id",
-            y="net_shortage",
-            color="mrp_status" if "mrp_status" in chart_data.columns else None,
-            title="Top Components by Material Shortage",
-            labels={
-                "component_id": "Component",
-                "net_shortage": "Shortage Quantity"
-            }
-        )
-        st.plotly_chart(fig, use_container_width=True)
-
-with right:
-    if "material_coverage_percent" in filtered_mrp.columns:
-        coverage_data = filtered_mrp.copy()
-        coverage_data["material_coverage_percent"] = pd.to_numeric(
-            coverage_data["material_coverage_percent"], errors="coerce"
+            ["component_id", "component", "component_code", "item_code"]
         )
 
-        fig = px.bar(
-            coverage_data.sort_values(
-                "material_coverage_percent"
-            ).head(10),
-            x="component_id",
-            y="material_coverage_percent",
-            title="Material Coverage by Component",
-            labels={
-                "component_id": "Component",
-                "material_coverage_percent": "Coverage (%)"
-            }
+        if component_col:
+            summary = (
+                chart_data.groupby(component_col)[shortage_col]
+                .sum()
+                .reset_index()
+            )
+
+            summary = summary[summary[shortage_col] > 0]
+
+            if not summary.empty:
+                fig = px.bar(
+                    summary,
+                    x=component_col,
+                    y=shortage_col,
+                    title="Material Shortage by Component",
+                    text_auto=True
+                )
+                st.plotly_chart(fig, use_container_width=True)
+            else:
+                st.success("No material shortages detected in the MRP data.")
+        else:
+            st.info("Component identification column not found.")
+
+    else:
+        st.info("MRP shortage data is not available.")
+
+    st.subheader("Inventory Snapshot")
+    display_dataset(inventory, "ERP Inventory Data")
+
+
+# --------------------------------------------------
+# MATERIAL PLANNING AND MRP
+# --------------------------------------------------
+
+elif page == "Material Planning & MRP":
+
+    st.header("Material Planning and MRP Analysis")
+
+    mrp = data["MRP Results"]
+
+    if not mrp.empty:
+
+        revision_col = find_column(
+            mrp,
+            ["bom_revision", "revision", "bom_version"]
         )
-        fig.add_hline(y=100, line_dash="dash", annotation_text="100% coverage")
-        st.plotly_chart(fig, use_container_width=True)
+
+        if revision_col:
+            revisions = ["All"] + sorted(
+                mrp[revision_col].dropna().astype(str).unique().tolist()
+            )
+
+            selected_revision = st.selectbox(
+                "Select BOM Revision",
+                revisions
+            )
+
+            if selected_revision != "All":
+                mrp = mrp[
+                    mrp[revision_col].astype(str) == selected_revision
+                ]
+
+        shortage_col = find_column(
+            mrp,
+            ["shortage_qty", "net_shortage", "material_shortage"]
+        )
+
+        coverage_col = find_column(
+            mrp,
+            ["material_coverage_percent", "coverage_percent",
+             "material_coverage"]
+        )
+
+        a, b, c = st.columns(3)
+
+        a.metric("MRP Records", len(mrp))
+
+        if shortage_col:
+            shortage = pd.to_numeric(
+                mrp[shortage_col], errors="coerce"
+            ).fillna(0)
+
+            a_count = int((shortage > 0).sum())
+            b.metric("Shortage Records", a_count)
+            c.metric("Total Shortage", f"{shortage.sum():,.0f}")
+        else:
+            b.metric("Shortage Records", "N/A")
+            c.metric("Total Shortage", "N/A")
+
+        if coverage_col:
+            coverage = pd.to_numeric(
+                mrp[coverage_col], errors="coerce"
+            ).dropna()
+
+            if not coverage.empty:
+                st.metric(
+                    "Average Material Coverage",
+                    f"{coverage.mean():.1f}%"
+                )
+
+        st.divider()
+
+        if shortage_col:
+            chart = mrp.copy()
+            chart[shortage_col] = pd.to_numeric(
+                chart[shortage_col], errors="coerce"
+            ).fillna(0)
+
+            component_col = find_column(
+                chart,
+                ["component_id", "component", "component_code"]
+            )
+
+            if component_col:
+                fig = px.bar(
+                    chart,
+                    x=component_col,
+                    y=shortage_col,
+                    title="MRP Shortage Analysis",
+                    color=shortage_col
+                )
+                st.plotly_chart(fig, use_container_width=True)
+
+        display_dataset(mrp, "MRP Results")
+
+    else:
+        st.warning("MRP results are not available.")
 
 
 # --------------------------------------------------
 # ENGINEERING CHANGE IMPACT
 # --------------------------------------------------
-st.divider()
-st.subheader("2. Engineering Change Impact Analysis")
 
-if not eco.empty:
-    if "eco_id" in eco.columns:
-        st.metric("Engineering Changes Analysed", eco["eco_id"].nunique())
+elif page == "Engineering Change Impact":
 
-    if {"component_id", "additional_material_requirement"}.issubset(eco.columns):
-        impact_chart = eco.copy()
-        impact_chart["additional_material_requirement"] = pd.to_numeric(
-            impact_chart["additional_material_requirement"],
-            errors="coerce"
-        ).fillna(0)
+    st.header("Engineering Change Impact Analysis")
 
-        fig = px.bar(
-            impact_chart,
-            x="component_id",
-            y="additional_material_requirement",
-            color="eco_id" if "eco_id" in impact_chart.columns else None,
-            title="Additional Material Requirement Due to Engineering Changes",
-            labels={
-                "component_id": "Affected Component",
-                "additional_material_requirement": "Additional Quantity"
-            }
-        )
-        st.plotly_chart(fig, use_container_width=True)
+    changes = data["Engineering Changes"]
+    impact = data["Engineering Change Impact"]
 
-    st.markdown("**Engineering Change Details**")
-    st.dataframe(eco, use_container_width=True, hide_index=True)
-else:
-    st.info("Engineering change impact data is not available.")
+    st.subheader("Engineering Change Orders")
+    display_dataset(changes, "Engineering Changes")
+
+    st.divider()
+
+    st.subheader("Material Impact of Engineering Changes")
+    display_dataset(impact, "Engineering Change Impact")
+
+    if not impact.empty:
+
+        numeric_columns = impact.select_dtypes(
+            include="number"
+        ).columns.tolist()
+
+        if numeric_columns:
+
+            selected_metric = st.selectbox(
+                "Select impact metric",
+                numeric_columns
+            )
+
+            fig = px.bar(
+                impact,
+                y=selected_metric,
+                title=f"Engineering Change Impact: {selected_metric}"
+            )
+
+            st.plotly_chart(fig, use_container_width=True)
 
 
 # --------------------------------------------------
-# PROCUREMENT PRIORITIZATION
+# PROCUREMENT RECOMMENDATIONS
 # --------------------------------------------------
-st.divider()
-st.subheader("3. Procurement Recommendations")
 
-if not recommendations.empty:
-    st.dataframe(
-        recommendations,
-        use_container_width=True,
-        hide_index=True
-    )
-else:
-    st.info("Procurement recommendation data is not available.")
+elif page == "Procurement Recommendations":
+
+    st.header("Procurement Recommendations")
+
+    procurement = data["Procurement Recommendations"]
+    purchase_orders = data["Purchase Orders"]
+
+    st.subheader("Recommended Procurement Actions")
+    display_dataset(procurement, "Procurement Recommendations")
+
+    st.divider()
+
+    st.subheader("Purchase Order Information")
+    display_dataset(purchase_orders, "Purchase Orders")
 
 
 # --------------------------------------------------
 # SUPPLIER PERFORMANCE
 # --------------------------------------------------
-st.divider()
-st.subheader("4. Supplier Performance")
 
-if not suppliers.empty:
-    st.dataframe(
-        suppliers,
-        use_container_width=True,
-        hide_index=True
-    )
-else:
-    st.info("Supplier performance data is not available.")
+elif page == "Supplier Performance":
 
+    st.header("Supplier Performance Analysis")
 
-# --------------------------------------------------
-# TECHNICAL DATA TABLES
-# --------------------------------------------------
-st.divider()
-st.subheader("5. Technical Data Explorer")
+    suppliers = data["Supplier Master"]
+    performance = data["Supplier Performance"]
 
-tab1, tab2, tab3, tab4 = st.tabs(
-    ["MRP Results", "ERP Inventory", "PLM BOM Revision A", "PLM BOM Revision B"]
-)
+    st.subheader("Supplier Information")
+    display_dataset(suppliers, "Supplier Master")
 
-with tab1:
-    st.dataframe(filtered_mrp, use_container_width=True, hide_index=True)
-
-with tab2:
-    st.dataframe(inventory, use_container_width=True, hide_index=True)
-
-with tab3:
-    st.dataframe(bom_a, use_container_width=True, hide_index=True)
-
-with tab4:
-    st.dataframe(bom_b, use_container_width=True, hide_index=True)
-
-
-# --------------------------------------------------
-# PRODUCT INFORMATION
-# --------------------------------------------------
-if not products.empty:
     st.divider()
-    st.subheader("6. Product Information")
-    st.dataframe(products, use_container_width=True, hide_index=True)
+
+    st.subheader("Supplier Performance Indicators")
+    display_dataset(performance, "Supplier Performance")
+
+    if not performance.empty:
+
+        numeric_columns = performance.select_dtypes(
+            include="number"
+        ).columns.tolist()
+
+        if numeric_columns:
+
+            selected_metric = st.selectbox(
+                "Choose performance indicator",
+                numeric_columns
+            )
+
+            fig = px.bar(
+                performance,
+                x=performance.columns[0],
+                y=selected_metric,
+                title=f"Supplier Comparison: {selected_metric}"
+            )
+
+            st.plotly_chart(fig, use_container_width=True)
+
+
+# --------------------------------------------------
+# PLM AND ERP FILE UPLOAD CENTRE
+# --------------------------------------------------
+
+elif page == "PLM & ERP File Upload":
+
+    st.header("📂 PLM & ERP File Upload Centre")
+
+    st.write(
+        "Upload data exported from your PLM and ERP systems. "
+        "The dashboard will inspect the files and display their "
+        "structure and data quality."
+    )
+
+    st.info(
+        "Supported formats: CSV and Excel (.xlsx). "
+        "This initial upload feature previews and checks uploaded "
+        "files. It does not yet update MRP or engineering change "
+        "calculations automatically."
+    )
+
+    st.warning(
+        "Use synthetic or anonymized data for now. "
+        "The app code does not save uploaded files to GitHub or "
+        "permanent application storage, but uploads should still "
+        "be treated as sensitive."
+    )
+
+    plm_tab, erp_tab = st.tabs(
+        ["🔵 PLM File Upload", "🟢 ERP File Upload"]
+    )
+
+    def inspect_uploaded_files(uploaded_files, category):
+
+        if not uploaded_files:
+            st.info(f"Upload your {category} files here.")
+            return
+
+        for index, uploaded_file in enumerate(uploaded_files):
+
+            st.divider()
+
+            st.markdown(f"### 📄 {uploaded_file.name}")
+
+            try:
+
+                file_bytes = uploaded_file.getvalue()
+
+                if uploaded_file.name.lower().endswith(".csv"):
+                    df = pd.read_csv(uploaded_file)
+
+                elif uploaded_file.name.lower().endswith(".xlsx"):
+                    df = pd.read_excel(uploaded_file)
+
+                else:
+                    st.error("Unsupported file format.")
+                    continue
+
+                if df.empty:
+                    st.warning("This file contains no records.")
+                    continue
+
+                total_rows = len(df)
+                total_columns = len(df.columns)
+                missing_cells = int(df.isna().sum().sum())
+                duplicate_rows = int(df.duplicated().sum())
+
+                st.subheader("File Summary")
+
+                m1, m2, m3, m4 = st.columns(4)
+
+                m1.metric("Total Records", f"{total_rows:,}")
+                m2.metric("Total Columns", total_columns)
+                m3.metric("Missing Cells", missing_cells)
+                m4.metric("Duplicate Rows", duplicate_rows)
+
+                st.subheader("Detected Columns")
+                st.write(", ".join(map(str, df.columns.tolist())))
+
+                st.subheader("Data Preview")
+
+                st.dataframe(
+                    df.head(20),
+                    use_container_width=True,
+                    hide_index=True
+                )
+
+                st.subheader("Data Quality Report")
+
+                q1, q2 = st.columns(2)
+
+                with q1:
+                    if missing_cells == 0:
+                        st.success("No missing cells detected.")
+                    else:
+                        st.warning(
+                            f"{missing_cells} missing cells detected."
+                        )
+
+                with q2:
+                    if duplicate_rows == 0:
+                        st.success("No duplicate records detected.")
+                    else:
+                        st.warning(
+                            f"{duplicate_rows} duplicate records detected."
+                        )
+
+                st.download_button(
+                    label="Download Inspected File",
+                    data=file_bytes,
+                    file_name=uploaded_file.name,
+                    mime="application/octet-stream",
+                    key=f"download_{category}_{index}_{uploaded_file.name}"
+                )
+
+            except Exception as error:
+                st.error(f"Unable to read this file: {error}")
+
+    with plm_tab:
+
+        st.subheader("Upload PLM Data")
+
+        st.caption(
+            "Examples: Product Master, BOM, BOM Revision History, "
+            "Engineering Change Orders and Component Data."
+        )
+
+        plm_files = st.file_uploader(
+            "Choose PLM files",
+            type=["csv", "xlsx"],
+            accept_multiple_files=True,
+            key="plm_upload"
+        )
+
+        inspect_uploaded_files(plm_files, "PLM")
+
+    with erp_tab:
+
+        st.subheader("Upload ERP Data")
+
+        st.caption(
+            "Examples: Inventory, MRP, Purchase Orders, "
+            "Production Orders and Supplier Performance."
+        )
+
+        erp_files = st.file_uploader(
+            "Choose ERP files",
+            type=["csv", "xlsx"],
+            accept_multiple_files=True,
+            key="erp_upload"
+        )
+
+        inspect_uploaded_files(erp_files, "ERP")
+
+
+# --------------------------------------------------
+# TECHNICAL DATA EXPLORER
+# --------------------------------------------------
+
+elif page == "Technical Data Explorer":
+
+    st.header("Technical Data Explorer")
+
+    selected_dataset = st.selectbox(
+        "Select dataset",
+        list(files.keys())
+    )
+
+    selected_data = data[selected_dataset]
+
+    if not selected_data.empty:
+
+        st.subheader(selected_dataset)
+
+        c1, c2, c3 = st.columns(3)
+
+        c1.metric("Records", len(selected_data))
+        c2.metric("Columns", len(selected_data.columns))
+        c3.metric(
+            "Missing Cells",
+            int(selected_data.isna().sum().sum())
+        )
+
+        st.dataframe(
+            selected_data,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        csv_data = selected_data.to_csv(index=False).encode("utf-8")
+
+        st.download_button(
+            "Download Dataset as CSV",
+            data=csv_data,
+            file_name=files[selected_dataset],
+            mime="text/csv"
+        )
+
+    else:
+        st.warning("Selected dataset is not available.")
+
+
+# --------------------------------------------------
+# ABOUT PROJECT
+# --------------------------------------------------
+
+elif page == "About Project":
+
+    st.header("About the Project")
+
+    st.markdown("""
+    ### PLM–ERP Intelligence Dashboard
+
+    This project aims to connect Product Lifecycle Management (PLM)
+    and Enterprise Resource Planning (ERP) information to support
+    manufacturing decision-making.
+
+    **Main objectives**
+
+    - Material planning and shortage identification.
+    - Engineering change impact analysis.
+    - Procurement prioritization.
+    - Supplier performance monitoring.
+    - PLM and ERP data inspection.
+
+    **Planned system integration**
+
+    - PLM: Dassault Systèmes 3DEXPERIENCE.
+    - ERP: ERPNext.
+    - Dashboard: Streamlit.
+    - Data processing: Python and Pandas.
+
+    **Current demonstration status**
+
+    The dashboard currently uses synthetic demonstration datasets.
+    Manual file upload is available for initial data inspection.
+    Live PLM and ERP connectivity and automated analysis of uploaded
+    data are future integration stages.
+    """)
+
+    st.divider()
+
+    st.markdown("### Developed by Tejeshwini")
 
 
 # --------------------------------------------------
 # FOOTER
 # --------------------------------------------------
+
 st.divider()
+
 st.caption(
-    "PLM–ERP Intelligence Dashboard | Demonstration using synthetic data"
+    "PLM–ERP Intelligence Dashboard | "
+    "Synthetic Demonstration Data | Developed by Tejeshwini"
 )
-st.caption("Developed by Tejeshwini")
