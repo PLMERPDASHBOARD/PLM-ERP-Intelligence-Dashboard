@@ -1,17 +1,18 @@
+
 import streamlit as st
 import pandas as pd
 import plotly.express as px
 import sqlite3
-import json
 import hashlib
+import json
 import io
 import os
-from datetime import date, datetime
-from pathlib import Path
+import re
+from datetime import date, datetime, timedelta
 
 # ============================================================
 # PLM–ERP INTELLIGENCE DASHBOARD
-# Developed by TEJESHWNI KALEKAR
+# Developed by TEJESHWINI KALEKAR
 # ============================================================
 
 st.set_page_config(
@@ -20,149 +21,200 @@ st.set_page_config(
     layout="wide"
 )
 
+# ============================================================
+# THEME
+# ============================================================
+
 RED = "#B71C1C"
 AMBER = "#F9A825"
 GREEN = "#1B5E20"
-GREY = "#546E7A"
 BLUE = "#1565C0"
+GREY = "#546E7A"
+DARK = "#263238"
 
-TODAY = pd.Timestamp(date.today())
-
-# Use a persistent mounted path in deployment.
 DB_PATH = os.environ.get("DB_PATH", "plm_erp_reports.db")
 
 st.markdown("""
 <style>
-.stApp {background-color:#F4F6F9;}
-.block-container {padding-top:1rem;}
-h1,h2,h3 {color:#17324D;}
-[data-testid="stMetric"] {
-    background:white;
-    border:1px solid #DCE3EA;
-    padding:14px;
-    border-radius:10px;
-}
-.high-risk {
-    background-color:#B71C1C !important;
-    color:white !important;
-}
-.medium-risk {
-    background-color:#F9A825 !important;
-    color:#212121 !important;
-}
-.low-risk {
-    background-color:#1B5E20 !important;
-    color:white !important;
-}
-.unknown-risk {
-    background-color:#546E7A !important;
-    color:white !important;
-}
+    .stApp {
+        background-color: #F5F7FA;
+    }
+
+    h1, h2, h3 {
+        color: #263238;
+    }
+
+    div[data-testid="stMetric"] {
+        background: white;
+        border: 1px solid #D9E0E7;
+        padding: 15px;
+        border-radius: 10px;
+        box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+    }
+
+    div[data-testid="stMetricLabel"] {
+        color: #455A64;
+        font-weight: 600;
+    }
+
+    div[data-testid="stMetricValue"] {
+        color: #263238;
+        font-weight: 700;
+    }
+
+    .main-header {
+        background: #263238;
+        padding: 22px;
+        border-radius: 12px;
+        color: white;
+        margin-bottom: 18px;
+    }
+
+    .main-header h1 {
+        color: white;
+        margin-bottom: 5px;
+    }
+
+    .main-header p {
+        color: #ECEFF1;
+        margin: 0;
+    }
+
+    .section-header {
+        background: white;
+        border-left: 6px solid #1565C0;
+        padding: 12px 16px;
+        border-radius: 6px;
+        margin-top: 15px;
+        margin-bottom: 12px;
+    }
+
+    .footer {
+        text-align: center;
+        color: #607D8B;
+        padding: 20px;
+        font-size: 13px;
+    }
+
+    .risk-high {
+        color: #B71C1C;
+        font-weight: bold;
+    }
+
+    .risk-medium {
+        color: #E65100;
+        font-weight: bold;
+    }
+
+    .risk-low {
+        color: #1B5E20;
+        font-weight: bold;
+    }
 </style>
 """, unsafe_allow_html=True)
 
 
 # ============================================================
-# DATABASE: SAVE REPORTS AND RESULTS
+# DATABASE
 # ============================================================
 
 def get_connection():
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-    conn.execute("""
+    connection = sqlite3.connect(DB_PATH, check_same_thread=False)
+
+    connection.execute("""
         CREATE TABLE IF NOT EXISTS reports (
             report_id TEXT PRIMARY KEY,
             created_at TEXT,
             plm_filename TEXT,
             erp_filename TEXT,
             fingerprint TEXT UNIQUE,
-            metrics TEXT,
+            metrics_json TEXT,
             tables_json TEXT,
             plm_file BLOB,
             erp_file BLOB
         )
     """)
-    conn.commit()
-    return conn
+
+    connection.commit()
+    return connection
 
 
-def save_report(report_id, plm_name, erp_name, fingerprint,
-                metrics, tables, plm_bytes, erp_bytes):
+def save_report(
+    report_id,
+    plm_filename,
+    erp_filename,
+    fingerprint,
+    metrics,
+    tables,
+    plm_bytes,
+    erp_bytes
+):
+    connection = get_connection()
 
-    conn = get_connection()
-
-    tables_json = {
-        name: df.to_json(orient="split", date_format="iso")
-        for name, df in tables.items()
+    serial_tables = {
+        name: frame.to_json(orient="split", date_format="iso")
+        for name, frame in tables.items()
     }
 
-    conn.execute("""
-        INSERT OR IGNORE INTO reports
-        (report_id, created_at, plm_filename, erp_filename,
-         fingerprint, metrics, tables_json, plm_file, erp_file)
+    connection.execute("""
+        INSERT OR IGNORE INTO reports (
+            report_id,
+            created_at,
+            plm_filename,
+            erp_filename,
+            fingerprint,
+            metrics_json,
+            tables_json,
+            plm_file,
+            erp_file
+        )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         report_id,
         datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        plm_name,
-        erp_name,
+        plm_filename,
+        erp_filename,
         fingerprint,
-        json.dumps(metrics),
-        json.dumps(tables_json),
+        json.dumps(metrics, default=str),
+        json.dumps(serial_tables),
         plm_bytes,
         erp_bytes
     ))
 
-    conn.commit()
-    conn.close()
+    connection.commit()
+    connection.close()
 
 
 def get_reports():
-    conn = get_connection()
-    rows = conn.execute("""
-        SELECT report_id, created_at, plm_filename,
-               erp_filename, metrics
+    connection = get_connection()
+
+    frame = pd.read_sql_query("""
+        SELECT report_id, created_at, plm_filename, erp_filename
         FROM reports
         ORDER BY created_at DESC
-    """).fetchall()
-    conn.close()
+    """, connection)
 
-    output = []
-
-    for row in rows:
-        try:
-            metrics = json.loads(row[4])
-        except Exception:
-            metrics = {}
-
-        output.append({
-            "Report_ID": row[0],
-            "Created_At": row[1],
-            "PLM_File": row[2],
-            "ERP_File": row[3],
-            "High_Risk": metrics.get("High_Risk", 0),
-            "Medium_Risk": metrics.get("Medium_Risk", 0),
-            "Low_Risk": metrics.get("Low_Risk", 0),
-            "Unknown": metrics.get("Unknown", 0)
-        })
-
-    return pd.DataFrame(output)
+    connection.close()
+    return frame
 
 
 def load_report(report_id):
-    conn = get_connection()
+    connection = get_connection()
 
-    row = conn.execute("""
-        SELECT metrics, tables_json, plm_file, erp_file
-        FROM reports WHERE report_id=?
-    """, (report_id,)).fetchone()
+    cursor = connection.execute("""
+        SELECT metrics_json, tables_json, plm_filename, erp_filename
+        FROM reports
+        WHERE report_id = ?
+    """, (report_id,))
 
-    conn.close()
+    result = cursor.fetchone()
+    connection.close()
 
-    if row is None:
+    if not result:
         return None
 
-    metrics = json.loads(row[0])
-    raw_tables = json.loads(row[1])
+    metrics = json.loads(result[0])
+    raw_tables = json.loads(result[1])
 
     tables = {
         name: pd.read_json(io.StringIO(value), orient="split")
@@ -172,468 +224,1130 @@ def load_report(report_id):
     return {
         "metrics": metrics,
         "tables": tables,
-        "plm_file": row[2],
-        "erp_file": row[3]
+        "plm_filename": result[2],
+        "erp_filename": result[3]
     }
 
 
 def delete_report(report_id):
-    conn = get_connection()
-    conn.execute("DELETE FROM reports WHERE report_id=?", (report_id,))
-    conn.commit()
-    conn.close()
+    connection = get_connection()
+    connection.execute(
+        "DELETE FROM reports WHERE report_id = ?",
+        (report_id,)
+    )
+    connection.commit()
+    connection.close()
 
 
 # ============================================================
-# COLUMN MAPPING
+# COLUMN NORMALIZATION AND DETECTION
 # ============================================================
+
+def norm(value):
+    return re.sub(
+        r"[^a-z0-9]",
+        "",
+        str(value).lower().strip()
+    )
+
 
 ALIASES = {
     "component_id": [
-        "component_id", "component id", "part_id", "part id",
-        "item_code", "item code", "component_code",
-        "part_number", "material_code", "item_id"
+        "component_id", "componentid", "part_id",
+        "partid", "item_code", "itemcode",
+        "material_code", "materialcode",
+        "item_id", "itemid"
     ],
+
+    "component_name": [
+        "component_name", "componentname",
+        "part_name", "partname", "item_name",
+        "itemname", "material_name", "description"
+    ],
+
     "product_id": [
-        "product_id", "product id", "assembly_id",
-        "parent_item", "product_code"
+        "product_id", "productid",
+        "product_code", "productcode",
+        "assembly_id", "assemblyid"
     ],
+
     "quantity": [
-        "quantity", "qty", "bom_qty",
-        "component_quantity", "usage_quantity"
+        "quantity", "qty", "component_qty",
+        "component_quantity", "bom_qty",
+        "required_qty", "usage_quantity"
     ],
-    "required_quantity": [
-        "required_quantity", "demand_qty",
-        "planned_quantity", "requirement_qty"
+
+    "revision": [
+        "revision", "revision_no",
+        "revision_number", "rev", "version"
     ],
+
     "available_stock": [
-        "available_stock", "on_hand", "stock",
-        "quantity_on_hand", "actual_stock"
+        "available_stock", "available_qty",
+        "available_quantity", "stock",
+        "stock_qty", "on_hand",
+        "on_hand_qty", "inventory_qty"
     ],
+
     "reserved_stock": [
-        "reserved_stock", "allocated_stock",
-        "reserved_qty", "reserved"
+        "reserved_stock", "reserved_qty",
+        "reserved_quantity", "allocated_qty"
     ],
-    "open_po_quantity": [
-        "open_po_quantity", "open_po_qty",
-        "pending_po_qty", "po_open_qty"
+
+    "open_po": [
+        "open_po", "open_po_qty",
+        "open_purchase_order", "po_quantity",
+        "ordered_qty", "open_order_qty"
     ],
-    "old_quantity": [
-        "old_quantity", "previous_quantity",
-        "qty_old", "qty_before"
+
+    "required_qty": [
+        "required_qty", "required_quantity",
+        "demand_qty", "demand_quantity",
+        "planned_qty", "mrp_required_qty"
     ],
-    "new_quantity": [
-        "new_quantity", "updated_quantity",
-        "qty_new", "qty_after"
+
+    "expected_date": [
+        "expected_date", "expected_delivery_date",
+        "promised_date", "planned_delivery_date"
     ],
-    "production_quantity": [
-        "production_quantity", "order_quantity",
-        "batch_quantity", "planned_qty"
-    ],
-    "po_number": [
-        "po_number", "purchase_order",
-        "purchase_order_number"
-    ],
-    "supplier_id": [
-        "supplier_id", "vendor_id", "supplier_code"
-    ],
-    "supplier_name": [
-        "supplier_name", "vendor_name"
-    ],
-    "expected_delivery_date": [
-        "expected_delivery_date", "promised_date",
-        "delivery_date", "due_date"
-    ],
-    "actual_delivery_date": [
-        "actual_delivery_date", "received_date",
-        "actual_receipt_date"
-    ],
+
     "required_date": [
-        "required_date", "material_required_date",
-        "need_by_date", "requirement_date"
+        "required_date", "need_by_date",
+        "required_delivery_date", "demand_date"
     ],
+
+    "actual_date": [
+        "actual_date", "actual_delivery_date",
+        "received_date", "delivery_date"
+    ],
+
+    "supplier_id": [
+        "supplier_id", "supplierid",
+        "vendor_id", "vendorid", "supplier_code"
+    ],
+
+    "supplier_name": [
+        "supplier_name", "suppliername",
+        "vendor_name", "vendorname"
+    ],
+
+    "old_quantity": [
+        "old_quantity", "old_qty",
+        "previous_qty", "previous_quantity"
+    ],
+
+    "new_quantity": [
+        "new_quantity", "new_qty",
+        "revised_qty", "revised_quantity"
+    ],
+
+    "production_qty": [
+        "production_qty", "production_quantity",
+        "order_qty", "batch_qty"
+    ],
+
     "eco_id": [
-        "eco_id", "ecn", "change_order",
+        "eco_id", "ecoid", "change_id",
         "engineering_change_id"
     ],
+
     "eco_status": [
-        "eco_status", "change_status", "approval_status"
+        "eco_status", "change_status",
+        "approval_status", "status"
     ],
-    "effective_date": [
-        "effective_date", "implementation_date"
+
+    "production_order": [
+        "production_order", "production_order_id",
+        "work_order", "work_order_id"
     ],
-    "production_order_id": [
-        "production_order_id", "production_order",
-        "work_order"
+
+    "start_date": [
+        "start_date", "planned_start_date",
+        "production_start_date"
     ],
-    "production_start_date": [
-        "production_start_date", "start_date"
+
+    "end_date": [
+        "end_date", "due_date",
+        "planned_end_date", "completion_date"
     ],
-    "production_end_date": [
-        "production_end_date", "finish_date",
-        "completion_date"
-    ],
+
     "status": [
-        "status", "order_status", "production_status"
+        "status", "order_status",
+        "production_status"
     ]
 }
 
 
-def norm(value):
-    return "".join(ch for ch in str(value).lower() if ch.isalnum())
-
-
-def find_col(df, key):
-    if df is None or df.empty:
+def find_col(frame, aliases):
+    if frame is None or frame.empty:
         return None
 
-    aliases = {norm(x) for x in ALIASES.get(key, [key])}
+    lookup = {norm(col): col for col in frame.columns}
 
-    for col in df.columns:
-        if norm(col) in aliases:
-            return col
+    for alias in aliases:
+        key = norm(alias)
+        if key in lookup:
+            return lookup[key]
 
     return None
 
 
-def get_series(df, key, default=None):
-    col = find_col(df, key)
+def find_standard_col(frame, standard_name):
+    return find_col(frame, ALIASES.get(standard_name, [standard_name]))
+
+
+def get_series(frame, standard_name, default=None):
+    col = find_standard_col(frame, standard_name)
 
     if col is None:
-        return pd.Series([default] * len(df), index=df.index)
+        return pd.Series(default, index=frame.index)
 
-    return df[col]
+    return frame[col]
 
 
-def numeric(series):
-    return pd.to_numeric(series, errors="coerce")
+def numeric(series, default=0):
+    return pd.to_numeric(series, errors="coerce").fillna(default)
 
 
 def date_series(series):
-    return pd.to_datetime(series, errors="coerce")
+    return pd.to_datetime(series, errors="coerce", dayfirst=True)
 
 
-def canonical(df, keys):
-    result = pd.DataFrame(index=df.index)
+def canonical(frame, standard_name, default=None):
+    result = frame.copy()
+    col = find_standard_col(result, standard_name)
 
-    for key in keys:
-        col = find_col(df, key)
-
-        if col is not None:
-            result[key] = df[col]
+    if col is not None:
+        result[standard_name] = result[col]
+    elif default is not None:
+        result[standard_name] = default
 
     return result
 
 
 # ============================================================
-# WORKBOOK READER
+# WORKBOOK READING
 # ============================================================
 
-def read_workbook(uploaded):
-    if uploaded is None:
-        return {}
+def read_workbook(uploaded_file):
+    filename = uploaded_file.name.lower()
+    content = uploaded_file.getvalue()
 
-    uploaded.seek(0)
+    if filename.endswith(".csv"):
+        return {"Data": pd.read_csv(io.BytesIO(content))}
 
-    if uploaded.name.lower().endswith(".csv"):
-        return {"CSV": pd.read_csv(uploaded)}
+    if filename.endswith((".xlsx", ".xls")):
+        return pd.read_excel(
+            io.BytesIO(content),
+            sheet_name=None
+        )
 
-    return pd.read_excel(uploaded, sheet_name=None)
+    raise ValueError("Please upload an Excel or CSV file.")
 
 
-def choose_sheet(sheets, keywords):
-    for name, df in sheets.items():
-        sheet_name = norm(name)
+def choose_sheet(workbook, keywords):
+    if not workbook:
+        return pd.DataFrame()
 
-        if any(norm(word) in sheet_name for word in keywords):
-            if not df.empty:
-                return df.copy()
+    normalized = {
+        norm(name): name for name in workbook.keys()
+    }
+
+    for keyword in keywords:
+        key = norm(keyword)
+
+        for sheet_key, original_name in normalized.items():
+            if key in sheet_key:
+                return workbook[original_name].copy()
 
     return pd.DataFrame()
 
 
-def show_table(df):
-    if df is None or df.empty:
-        st.info("No matching records found.")
-    else:
-        st.dataframe(df, use_container_width=True, hide_index=True)
+def sheet_summary(workbook, label):
+    st.markdown(f"**{label} workbook sheets**")
+
+    for sheet_name, frame in workbook.items():
+        st.write(
+            f"- {sheet_name}: {len(frame):,} rows, "
+            f"{len(frame.columns)} columns"
+        )
 
 
 # ============================================================
-# RISK COLOURING
+# GENERAL DISPLAY HELPERS
 # ============================================================
 
-def risk_style(value):
-    value = str(value).lower()
+def metric(items):
+    """Display metrics in responsive columns."""
 
-    if value in ["high", "critical", "overdue"]:
-        return "background-color:#B71C1C;color:white;font-weight:bold"
-
-    if value in ["medium", "moderate"]:
-        return "background-color:#F9A825;color:#212121;font-weight:bold"
-
-    if value in ["low", "on time", "on time / early", "covered"]:
-        return "background-color:#1B5E20;color:white;font-weight:bold"
-
-    return "background-color:#546E7A;color:white;font-weight:bold"
-
-
-def colour_table(df, risk_columns):
-    if df.empty:
-        show_table(df)
+    if not items:
         return
 
-    def style_row(row):
-        risk_value = None
+    columns = st.columns(len(items))
 
-        for column in risk_columns:
-            if column in row.index:
-                risk_value = row[column]
-                break
+    for column, (label, value) in zip(columns, items):
+        column.metric(label, value)
 
-        colour = risk_style(risk_value)
 
-        return [colour] * len(row)
+def show_table(frame, height=350):
+    if frame is None or frame.empty:
+        st.info("No records available for this analysis.")
+        return
 
     st.dataframe(
-        df.style.apply(style_row, axis=1),
+        frame,
         use_container_width=True,
+        height=height,
         hide_index=True
     )
 
 
-def risk_counts(tables):
-    values = []
+def colour_table(frame):
+    if frame is None or frame.empty:
+        return frame
 
-    for df in tables.values():
-        for col in [
-            "Risk", "Delivery_Risk",
-            "Schedule_Risk", "Delivery_Status"
-        ]:
-            if col in df.columns:
-                values.extend(df[col].dropna().astype(str).tolist())
+    def colour_value(value):
+        text_value = str(value).lower()
 
-    counts = {"High_Risk": 0, "Medium_Risk": 0,
-              "Low_Risk": 0, "Unknown": 0}
+        if "high" in text_value or "shortage" in text_value:
+            return "background-color: #FFCDD2; color: #B71C1C"
 
-    for value in values:
-        value = value.lower()
+        if "medium" in text_value:
+            return "background-color: #FFF3CD; color: #8D5700"
 
-        if value in ["high", "critical", "overdue", "late"]:
-            counts["High_Risk"] += 1
-        elif value in ["medium", "moderate"]:
-            counts["Medium_Risk"] += 1
-        elif value in ["low", "on time", "on time / early", "covered"]:
-            counts["Low_Risk"] += 1
-        elif value in ["unknown", "nan", "none"]:
-            counts["Unknown"] += 1
+        if "low" in text_value or "covered" in text_value:
+            return "background-color: #C8E6C9; color: #1B5E20"
 
-    return counts
+        return ""
+
+    return frame.style.map(colour_value)
+
+
+def risk_counts(frame, columns):
+    if frame is None or frame.empty:
+        return {"High": 0, "Medium": 0, "Low": 0}
+
+    selected = None
+
+    for col in columns:
+        if col in frame.columns:
+            selected = col
+            break
+
+    if selected is None:
+        return {"High": 0, "Medium": 0, "Low": 0}
+
+    values = frame[selected].astype(str).str.lower()
+
+    return {
+        "High": int(values.str.contains("high|shortage", regex=True).sum()),
+        "Medium": int(values.str.contains("medium", regex=True).sum()),
+        "Low": int(values.str.contains("low|covered", regex=True).sum())
+    }
+
+
+def risk_chart(frame, column, title):
+    if frame is None or frame.empty or column not in frame.columns:
+        st.info("No risk data available.")
+        return
+
+    counts = (
+        frame[column]
+        .fillna("Unknown")
+        .astype(str)
+        .value_counts()
+        .rename_axis("Risk")
+        .reset_index(name="Records")
+    )
+
+    fig = px.bar(
+        counts,
+        x="Risk",
+        y="Records",
+        color="Risk",
+        color_discrete_map={
+            "High": RED,
+            "Medium": AMBER,
+            "Low": GREEN,
+            "Unknown": GREY
+        },
+        title=title,
+        text="Records"
+    )
+
+    fig.update_layout(
+        plot_bgcolor="white",
+        paper_bgcolor="white",
+        showlegend=False
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+
+def download_excel(tables):
+    output = io.BytesIO()
+
+    with pd.ExcelWriter(
+        output,
+        engine="openpyxl"
+    ) as writer:
+
+        for name, frame in tables.items():
+            if frame is None:
+                continue
+
+            safe_name = re.sub(r"[^A-Za-z0-9_]", "_", name)[:31]
+
+            if not safe_name:
+                safe_name = "Analysis"
+
+            frame.to_excel(
+                writer,
+                sheet_name=safe_name,
+                index=False
+            )
+
+    output.seek(0)
+    return output.getvalue()
+
+
+def download_csv(frame, filename):
+    if frame is None:
+        return
+
+    st.download_button(
+        "Download CSV",
+        data=frame.to_csv(index=False).encode("utf-8"),
+        file_name=filename,
+        mime="text/csv"
+    )
 
 
 # ============================================================
-# HEADER AND SIDEBAR
+# PLM–ERP ANALYSIS
 # ============================================================
 
-st.title("📊 PLM–ERP Intelligence Dashboard")
-st.caption(
-    "Material planning | Engineering change impact | "
-    "Procurement | Supplier | Production"
+def analyze_bom(ebom, mbom):
+    if ebom.empty or mbom.empty:
+        return pd.DataFrame()
+
+    left = canonical(ebom, "component_id")
+    right = canonical(mbom, "component_id")
+
+    left = canonical(left, "product_id", "DEFAULT")
+    right = canonical(right, "product_id", "DEFAULT")
+
+    left = canonical(left, "quantity")
+    right = canonical(right, "quantity")
+
+    if "component_id" not in left.columns or "component_id" not in right.columns:
+        return pd.DataFrame()
+
+    if "quantity" not in left.columns or "quantity" not in right.columns:
+        return pd.DataFrame()
+
+    left["quantity"] = numeric(left["quantity"])
+    right["quantity"] = numeric(right["quantity"])
+
+    left = left[["component_id", "product_id", "quantity"]]
+    right = right[["component_id", "product_id", "quantity"]]
+
+    left = left.groupby(
+        ["component_id", "product_id"],
+        as_index=False
+    )["quantity"].sum()
+
+    right = right.groupby(
+        ["component_id", "product_id"],
+        as_index=False
+    )["quantity"].sum()
+
+    result = pd.merge(
+        left,
+        right,
+        on=["component_id", "product_id"],
+        how="outer",
+        suffixes=("_PLM", "_ERP"),
+        indicator=True
+    )
+
+    result["quantity_PLM"] = numeric(result["quantity_PLM"])
+    result["quantity_ERP"] = numeric(result["quantity_ERP"])
+
+    result["Quantity_Difference"] = (
+        result["quantity_ERP"] - result["quantity_PLM"]
+    )
+
+    result["Match_Status"] = result.apply(
+        lambda row:
+            "Missing in ERP" if row["_merge"] == "left_only"
+            else "Missing in PLM" if row["_merge"] == "right_only"
+            else "Matched" if row["Quantity_Difference"] == 0
+            else "Mismatch",
+        axis=1
+    )
+
+    return result.drop(columns=["_merge"])
+
+
+def analyze_inventory(inventory):
+    if inventory.empty:
+        return pd.DataFrame()
+
+    result = canonical(inventory, "component_id")
+    result = canonical(result, "available_stock", 0)
+    result = canonical(result, "reserved_stock", 0)
+
+    result["Available_Stock"] = numeric(result["available_stock"])
+    result["Reserved_Stock"] = numeric(result["reserved_stock"])
+
+    result["Net_Available"] = (
+        result["Available_Stock"] - result["Reserved_Stock"]
+    )
+
+    result["Stock_Risk"] = result["Net_Available"].apply(
+        lambda value: "High" if value <= 0 else "Low"
+    )
+
+    return result
+
+
+def analyze_mrp(mrp, inventory):
+    if mrp.empty:
+        return pd.DataFrame()
+
+    result = canonical(mrp, "component_id")
+    result = canonical(result, "required_qty", 0)
+
+    result["Required_Quantity"] = numeric(result["required_qty"])
+
+    if not inventory.empty:
+        inv = analyze_inventory(inventory)
+
+        if not inv.empty and "component_id" in inv.columns:
+            inv_small = inv[
+                ["component_id", "Net_Available"]
+            ].copy()
+
+            inv_small = inv_small.groupby(
+                "component_id",
+                as_index=False
+            )["Net_Available"].sum()
+
+            result = result.merge(
+                inv_small,
+                on="component_id",
+                how="left"
+            )
+        else:
+            result["Net_Available"] = 0
+    else:
+        result["Net_Available"] = 0
+
+    result["Net_Available"] = numeric(result["Net_Available"])
+
+    result = canonical(result, "open_po", 0)
+    result["Open_PO_Quantity"] = numeric(result["open_po"])
+
+    result["Total_Supply"] = (
+        result["Net_Available"] + result["Open_PO_Quantity"]
+    )
+
+    result["Shortage_Quantity"] = (
+        result["Required_Quantity"] - result["Total_Supply"]
+    ).clip(lower=0)
+
+    result["Coverage_Percent"] = result.apply(
+        lambda row:
+            round(
+                row["Total_Supply"] / row["Required_Quantity"] * 100,
+                2
+            )
+            if row["Required_Quantity"] > 0
+            else 100,
+        axis=1
+    )
+
+    result["MRP_Risk"] = result["Shortage_Quantity"].apply(
+        lambda value: "High" if value > 0 else "Low"
+    )
+
+    result = canonical(result, "required_date")
+
+    if "required_date" in result.columns:
+        result["Required_Date"] = date_series(result["required_date"])
+
+    return result
+
+
+def analyze_purchase_orders(purchase_orders):
+    if purchase_orders.empty:
+        return pd.DataFrame()
+
+    result = canonical(purchase_orders, "component_id")
+    result = canonical(result, "supplier_id")
+    result = canonical(result, "expected_date")
+    result = canonical(result, "required_date")
+    result = canonical(result, "actual_date")
+
+    result["Expected_Date"] = date_series(
+        get_series(result, "expected_date")
+    )
+
+    result["Required_Date"] = date_series(
+        get_series(result, "required_date")
+    )
+
+    result["Actual_Date"] = date_series(
+        get_series(result, "actual_date")
+    )
+
+    today = pd.Timestamp(date.today())
+
+    def classify(row):
+        expected = row["Expected_Date"]
+        required = row["Required_Date"]
+        actual = row["Actual_Date"]
+
+        if pd.notna(actual) and pd.notna(required):
+            return "High" if actual > required else "Low"
+
+        if pd.notna(expected) and pd.notna(required):
+            return "High" if expected > required else "Low"
+
+        if pd.notna(expected):
+            if expected < today:
+                return "High"
+
+            if expected <= today + pd.Timedelta(days=3):
+                return "Medium"
+
+            return "Low"
+
+        return "Unknown"
+
+    result["Delivery_Risk"] = result.apply(classify, axis=1)
+
+    result["Delay_Days"] = (
+        result["Actual_Date"] - result["Expected_Date"]
+    ).dt.days
+
+    return result
+
+
+def analyze_eco(eco):
+    if eco.empty:
+        return pd.DataFrame()
+
+    result = canonical(eco, "component_id")
+    result = canonical(result, "old_quantity", 0)
+    result = canonical(result, "new_quantity", 0)
+    result = canonical(result, "production_qty", 1)
+
+    result["Old_Quantity"] = numeric(result["old_quantity"])
+    result["New_Quantity"] = numeric(result["new_quantity"])
+    result["Production_Quantity"] = numeric(result["production_qty"])
+
+    result["Quantity_Change"] = (
+        result["New_Quantity"] - result["Old_Quantity"]
+    )
+
+    result["Additional_Material"] = (
+        result["Quantity_Change"].clip(lower=0)
+        * result["Production_Quantity"]
+    )
+
+    result["Change_Risk"] = result["Additional_Material"].apply(
+        lambda value: "High" if value > 0 else "Low"
+    )
+
+    result = canonical(result, "eco_id")
+    result = canonical(result, "eco_status")
+
+    return result
+
+
+def analyze_suppliers(supplier_data):
+    if supplier_data.empty:
+        return pd.DataFrame()
+
+    result = canonical(supplier_data, "supplier_id")
+    result = canonical(result, "supplier_name")
+    result = canonical(result, "expected_date")
+    result = canonical(result, "actual_date")
+
+    result["Expected_Date"] = date_series(
+        get_series(result, "expected_date")
+    )
+
+    result["Actual_Date"] = date_series(
+        get_series(result, "actual_date")
+    )
+
+    result["Delay_Days"] = (
+        result["Actual_Date"] - result["Expected_Date"]
+    ).dt.days
+
+    result["Delay_Days"] = result["Delay_Days"].fillna(0)
+
+    result["Supplier_Risk"] = result["Delay_Days"].apply(
+        lambda value:
+            "High" if value > 0
+            else "Low"
+    )
+
+    return result
+
+
+def analyze_production(production):
+    if production.empty:
+        return pd.DataFrame()
+
+    result = canonical(production, "production_order")
+    result = canonical(result, "start_date")
+    result = canonical(result, "end_date")
+    result = canonical(result, "status")
+
+    result["Start_Date"] = date_series(
+        get_series(result, "start_date")
+    )
+
+    result["End_Date"] = date_series(
+        get_series(result, "end_date")
+    )
+
+    result["Order_Status"] = (
+        get_series(result, "status", "Unknown")
+        .fillna("Unknown")
+        .astype(str)
+    )
+
+    today = pd.Timestamp(date.today())
+
+    def schedule_risk(row):
+        status = str(row["Order_Status"]).lower()
+
+        if status in ["completed", "closed", "finished"]:
+            return "Low"
+
+        end_date = row["End_Date"]
+
+        if pd.isna(end_date):
+            return "Unknown"
+
+        if end_date < today:
+            return "High"
+
+        if end_date <= today + pd.Timedelta(days=3):
+            return "Medium"
+
+        return "Low"
+
+    result["Schedule_Risk"] = result.apply(
+        schedule_risk,
+        axis=1
+    )
+
+    return result
+
+
+# ============================================================
+# DASHBOARD CHARTS
+# ============================================================
+
+def chart_bom(frame):
+    st.markdown("### 1. BOM Matching Analysis")
+
+    if frame.empty:
+        st.info("Upload PLM EBOM and ERP MBOM data to view BOM matching.")
+        return
+
+    counts = frame["Match_Status"].value_counts().reset_index()
+    counts.columns = ["Match_Status", "Records"]
+
+    fig = px.pie(
+        counts,
+        names="Match_Status",
+        values="Records",
+        title="PLM EBOM vs ERP MBOM",
+        color="Match_Status",
+        color_discrete_map={
+            "Matched": GREEN,
+            "Mismatch": RED,
+            "Missing in ERP": AMBER,
+            "Missing in PLM": BLUE
+        },
+        hole=0.4
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+    show_table(frame)
+
+
+def chart_inventory(frame):
+    st.markdown("### 2. Inventory Analysis")
+
+    if frame.empty:
+        st.info("Inventory data is not available.")
+        return
+
+    metric([
+        ("Total Components", len(frame)),
+        ("High Stock Risk", int((frame["Stock_Risk"] == "High").sum())),
+        ("Low Stock Risk", int((frame["Stock_Risk"] == "Low").sum()))
+    ])
+
+    if "component_id" in frame.columns:
+        fig = px.bar(
+            frame,
+            x="component_id",
+            y="Net_Available",
+            color="Stock_Risk",
+            title="Net Available Inventory",
+            color_discrete_map={
+                "High": RED,
+                "Low": GREEN
+            }
+        )
+
+        st.plotly_chart(fig, use_container_width=True)
+
+    show_table(frame)
+
+
+def chart_mrp(frame):
+    st.markdown("### 3. Material Requirements Planning")
+
+    if frame.empty:
+        st.info("MRP data is not available.")
+        return
+
+    high = int((frame["MRP_Risk"] == "High").sum())
+    low = int((frame["MRP_Risk"] == "Low").sum())
+
+    metric([
+        ("MRP Records", len(frame)),
+        ("Shortage Items", high),
+        ("Covered Items", low)
+    ])
+
+    if "component_id" in frame.columns:
+        fig = px.bar(
+            frame,
+            x="component_id",
+            y="Shortage_Quantity",
+            color="MRP_Risk",
+            title="Material Shortage by Component",
+            color_discrete_map={
+                "High": RED,
+                "Low": GREEN
+            }
+        )
+
+        st.plotly_chart(fig, use_container_width=True)
+
+    show_table(frame)
+
+
+def chart_purchase_orders(frame):
+    st.markdown("### 4. Purchase Order Delivery Risks")
+
+    if frame.empty:
+        st.info("Purchase order data is not available.")
+        return
+
+    metric([
+        ("Purchase Orders", len(frame)),
+        ("High Risk", int((frame["Delivery_Risk"] == "High").sum())),
+        ("Medium Risk", int((frame["Delivery_Risk"] == "Medium").sum())),
+        ("Low Risk", int((frame["Delivery_Risk"] == "Low").sum()))
+    ])
+
+    risk_chart(
+        frame,
+        "Delivery_Risk",
+        "Purchase Order Delivery Risk"
+    )
+
+    show_table(frame)
+
+
+def chart_eco(frame):
+    st.markdown("### 5. Engineering Change Impact")
+
+    if frame.empty:
+        st.info("Engineering change data is not available.")
+        return
+
+    metric([
+        ("Engineering Changes", len(frame)),
+        ("High Impact Changes", int((frame["Change_Risk"] == "High").sum())),
+        ("Additional Material", round(frame["Additional_Material"].sum(), 2))
+    ])
+
+    if "component_id" in frame.columns:
+        fig = px.bar(
+            frame,
+            x="component_id",
+            y="Additional_Material",
+            color="Change_Risk",
+            title="Additional Material Requirement Due to Engineering Changes",
+            color_discrete_map={
+                "High": RED,
+                "Low": GREEN
+            }
+        )
+
+        st.plotly_chart(fig, use_container_width=True)
+
+    show_table(frame)
+
+
+def chart_suppliers(frame):
+    st.markdown("### 6. Supplier Performance")
+
+    if frame.empty:
+        st.info("Supplier performance data is not available.")
+        return
+
+    average_delay = round(frame["Delay_Days"].mean(), 2)
+
+    metric([
+        ("Supplier Records", len(frame)),
+        ("Average Delay (Days)", average_delay),
+        ("Delayed Records", int((frame["Delay_Days"] > 0).sum()))
+    ])
+
+    if "supplier_id" in frame.columns:
+        grouped = frame.groupby(
+            "supplier_id",
+            as_index=False
+        )["Delay_Days"].mean()
+
+        fig = px.bar(
+            grouped,
+            x="supplier_id",
+            y="Delay_Days",
+            title="Average Supplier Delivery Delay",
+            color="Delay_Days",
+            color_continuous_scale=["#1B5E20", "#F9A825", "#B71C1C"]
+        )
+
+        st.plotly_chart(fig, use_container_width=True)
+
+    show_table(frame)
+
+
+def chart_production(frame):
+    st.markdown("### 7. Production Schedule Monitoring")
+
+    if frame.empty:
+        st.info("Production order data is not available.")
+        return
+
+    metric([
+        ("Production Orders", len(frame)),
+        ("High Schedule Risk", int((frame["Schedule_Risk"] == "High").sum())),
+        ("Medium Schedule Risk", int((frame["Schedule_Risk"] == "Medium").sum())),
+        ("Low Schedule Risk", int((frame["Schedule_Risk"] == "Low").sum()))
+    ])
+
+    risk_chart(
+        frame,
+        "Schedule_Risk",
+        "Production Schedule Risk"
+    )
+
+    show_table(frame)
+
+
+# ============================================================
+# SIDEBAR AND HEADER
+# ============================================================
+
+st.markdown("""
+<div class="main-header">
+    <h1>📊 PLM–ERP Intelligence Dashboard</h1>
+    <p>Integrated Engineering, Material Planning and Manufacturing Risk Monitoring</p>
+</div>
+""", unsafe_allow_html=True)
+
+st.markdown("**Developed by TEJESHWINI KALEKAR**")
+
+st.sidebar.title("Dashboard Navigation")
+
+page = st.sidebar.radio(
+    "Select Dashboard Section",
+    [
+        "Executive Dashboard",
+        "BOM Matching",
+        "Inventory and MRP",
+        "Purchase Order Risks",
+        "Engineering Change Impact",
+        "Supplier Performance",
+        "Production Schedule",
+        "Saved Reports & History",
+        "Data Explorer"
+    ]
 )
 
-st.markdown("**Developed by TEJESHWNI KALEKAR**")
+st.sidebar.divider()
+st.sidebar.subheader("Upload Data")
 
-with st.sidebar:
-    st.header("Workbook Upload")
+plm_file = st.sidebar.file_uploader(
+    "Upload PLM Workbook",
+    type=["xlsx", "xls", "csv"],
+    key="plm_upload"
+)
 
-    plm_file = st.file_uploader(
-        "Upload PLM workbook",
-        type=["xlsx", "xls", "csv"],
-        key="plm_upload"
-    )
+erp_file = st.sidebar.file_uploader(
+    "Upload ERP Workbook",
+    type=["xlsx", "xls", "csv"],
+    key="erp_upload"
+)
 
-    erp_file = st.file_uploader(
-        "Upload ERP workbook",
-        type=["xlsx", "xls", "csv"],
-        key="erp_upload"
-    )
-
-    st.divider()
-
-    page = st.radio(
-        "Dashboard Sections",
-        [
-            "Executive Dashboard",
-            "BOM Matching",
-            "Inventory and MRP",
-            "Purchase Order Risks",
-            "Engineering Change Impact",
-            "Supplier Performance",
-            "Production Schedule",
-            "Saved Reports & History",
-            "Data Explorer"
-        ]
-    )
-
-    st.caption("Manual workbook upload analysis")
+st.sidebar.caption(
+    "Upload one PLM workbook and one ERP workbook. "
+    "The required analysis sheets should be included in the workbooks."
+)
 
 
 # ============================================================
-# SAVED REPORT HISTORY
+# SAVED REPORTS AND HISTORY
 # ============================================================
 
 if page == "Saved Reports & History":
 
-    st.header("📁 Saved Reports & Analysis History")
+    st.title("📁 Saved Reports & History")
 
-    history = get_reports()
+    reports = get_reports()
 
-    if history.empty:
-        st.info("No saved reports yet. Upload PLM and ERP workbooks to create your first report.")
-
-    else:
-        st.dataframe(
-            history,
-            use_container_width=True,
-            hide_index=True
+    if reports.empty:
+        st.info(
+            "No saved reports are available yet. "
+            "Upload PLM and ERP workbooks and run the dashboard first."
         )
+    else:
+        show_table(reports)
 
-        report_ids = history["Report_ID"].tolist()
+        report_ids = reports["report_id"].tolist()
 
-        selected_report = st.selectbox(
-            "Select a saved report",
+        selected_id = st.selectbox(
+            "Select a report",
             report_ids
         )
 
-        saved = load_report(selected_report)
+        report = load_report(selected_id)
 
-        if saved:
-            st.subheader(f"Report: {selected_report}")
+        if report:
+            st.subheader("Selected Report")
 
-            metrics = saved["metrics"]
+            st.write(
+                f"PLM file: {report['plm_filename']}"
+            )
+            st.write(
+                f"ERP file: {report['erp_filename']}"
+            )
 
-            metric_cols = st.columns(4)
-            metric_cols[0].metric("High Risk", metrics.get("High_Risk", 0))
-            metric_cols[1].metric("Medium Risk", metrics.get("Medium_Risk", 0))
-            metric_cols[2].metric("Low Risk", metrics.get("Low_Risk", 0))
-            metric_cols[3].metric("Unknown", metrics.get("Unknown", 0))
+            metric([
+                ("Report ID", selected_id),
+                ("Analysis Tables", len(report["tables"]))
+            ])
 
-            st.subheader("Saved Analysis Tables")
+            st.subheader("Report Analysis")
 
-            for name, df in saved["tables"].items():
-                with st.expander(name.replace("_", " ")):
-                    show_table(df)
+            for name, frame in report["tables"].items():
+                with st.expander(name):
+                    show_table(frame)
 
-            output = io.BytesIO()
-
-            with pd.ExcelWriter(output, engine="openpyxl") as writer:
-                for name, df in saved["tables"].items():
-                    df.to_excel(
-                        writer,
-                        sheet_name=name[:31],
-                        index=False
-                    )
+            excel_bytes = download_excel(report["tables"])
 
             st.download_button(
-                "Download saved analysis as Excel",
-                data=output.getvalue(),
-                file_name=f"{selected_report}_Analysis.xlsx",
+                "Download Selected Report as Excel",
+                data=excel_bytes,
+                file_name=f"{selected_id}_analysis.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             )
 
-            st.divider()
-
-            if st.button("Delete selected report", type="secondary"):
-                delete_report(selected_report)
-                st.success("Report deleted.")
+            if st.button("Delete Selected Report", type="secondary"):
+                delete_report(selected_id)
+                st.success("Selected report deleted.")
                 st.rerun()
 
+        st.divider()
         st.subheader("Compare Two Reports")
 
         if len(report_ids) >= 2:
             col1, col2 = st.columns(2)
 
-            first_id = col1.selectbox(
-                "Previous report",
-                report_ids,
-                key="compare_first"
-            )
+            with col1:
+                first_id = st.selectbox(
+                    "First report",
+                    report_ids,
+                    key="compare_first"
+                )
 
-            second_id = col2.selectbox(
-                "Latest report",
-                report_ids,
-                key="compare_second",
-                index=0
-            )
+            with col2:
+                second_id = st.selectbox(
+                    "Second report",
+                    report_ids,
+                    index=1,
+                    key="compare_second"
+                )
 
             if first_id != second_id:
                 first = load_report(first_id)
                 second = load_report(second_id)
 
                 if first and second:
-                    comparison = pd.DataFrame([
-                        {
-                            "Risk Category": "High",
-                            "Previous": first["metrics"].get("High_Risk", 0),
-                            "Latest": second["metrics"].get("High_Risk", 0)
-                        },
-                        {
-                            "Risk Category": "Medium",
-                            "Previous": first["metrics"].get("Medium_Risk", 0),
-                            "Latest": second["metrics"].get("Medium_Risk", 0)
-                        },
-                        {
-                            "Risk Category": "Low",
-                            "Previous": first["metrics"].get("Low_Risk", 0),
-                            "Latest": second["metrics"].get("Low_Risk", 0)
-                        },
-                        {
-                            "Risk Category": "Unknown",
-                            "Previous": first["metrics"].get("Unknown", 0),
-                            "Latest": second["metrics"].get("Unknown", 0)
-                        }
-                    ])
+                    first_metrics = first["metrics"]
+                    second_metrics = second["metrics"]
 
-                    show_table(comparison)
+                    comparison = []
 
-                    st.plotly_chart(
-                        px.bar(
-                            comparison,
-                            x="Risk Category",
-                            y=["Previous", "Latest"],
-                            barmode="group",
-                            title="Risk Comparison Between Reports"
-                        ),
-                        use_container_width=True
-                    )
+                    for key in sorted(
+                        set(first_metrics) | set(second_metrics)
+                    ):
+                        comparison.append({
+                            "Metric": key,
+                            "First Report": first_metrics.get(key),
+                            "Second Report": second_metrics.get(key)
+                        })
 
+                    show_table(pd.DataFrame(comparison))
         else:
-            st.info("Upload at least two different reports to compare them.")
+            st.info("At least two saved reports are required for comparison.")
 
     st.stop()
 
 
 # ============================================================
-# REQUIRE TWO WORKBOOKS
+# REQUIRE BOTH WORKBOOKS
 # ============================================================
 
-if plm_file is None or erp_file is None:
-    st.info("Upload one PLM workbook and one ERP workbook to begin.")
+if not plm_file or not erp_file:
+    st.info(
+        "Please upload one PLM workbook and one ERP workbook "
+        "using the sidebar to begin the analysis."
+    )
 
-    st.markdown("""
-    **PLM workbook sheets**
-    - EBOM
-    - ECO
-    - Product_Master
+    st.subheader("Required Workbook Structure")
 
-    **ERP workbook sheets**
-    - MBOM
-    - Inventory
-    - MRP
-    - Purchase_Orders
-    - Supplier_Performance
-    - Production_Orders
-    """)
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.markdown("**PLM workbook**")
+        st.write("- EBOM")
+        st.write("- ECO / Engineering Change")
+
+    with col2:
+        st.markdown("**ERP workbook**")
+        st.write("- MBOM")
+        st.write("- Inventory")
+        st.write("- MRP")
+        st.write("- Purchase Orders")
+        st.write("- Supplier Performance")
+        st.write("- Production Orders")
 
     st.stop()
 
@@ -643,438 +1357,117 @@ if plm_file is None or erp_file is None:
 # ============================================================
 
 try:
-    plm_sheets = read_workbook(plm_file)
-    erp_sheets = read_workbook(erp_file)
+    plm_bytes = plm_file.getvalue()
+    erp_bytes = erp_file.getvalue()
+
+    plm_workbook = read_workbook(plm_file)
+    erp_workbook = read_workbook(erp_file)
 
 except Exception as error:
-    st.error(f"Unable to read workbook: {error}")
+    st.error(f"Unable to read uploaded workbook: {error}")
     st.stop()
 
 
-plm_bom = choose_sheet(plm_sheets, ["ebom", "bom"])
-plm_eco = choose_sheet(plm_sheets, ["eco", "ecn", "engineeringchange"])
+# ============================================================
+# SHEET DETECTION
+# ============================================================
 
-erp_mbom = choose_sheet(erp_sheets, ["mbom", "manufacturingbom"])
-erp_inventory = choose_sheet(erp_sheets, ["inventory", "stock"])
-erp_mrp = choose_sheet(erp_sheets, ["mrp", "materialrequirement"])
-erp_po = choose_sheet(erp_sheets, ["purchaseorder", "procurement"])
-erp_supplier = choose_sheet(erp_sheets, ["supplier", "vendor"])
-erp_production = choose_sheet(erp_sheets, ["productionorder", "workorder"])
+with st.expander("View Uploaded Workbook Details"):
+    sheet_summary(plm_workbook, "PLM")
+    sheet_summary(erp_workbook, "ERP")
+
+
+ebom = choose_sheet(plm_workbook, ["EBOM", "EngineeringBOM"])
+eco = choose_sheet(
+    plm_workbook,
+    ["ECO", "EngineeringChange", "ChangeOrder"]
+)
+
+mbom = choose_sheet(erp_workbook, ["MBOM", "ManufacturingBOM"])
+inventory = choose_sheet(erp_workbook, ["Inventory", "Stock"])
+mrp = choose_sheet(erp_workbook, ["MRP", "MaterialRequirement"])
+purchase_orders = choose_sheet(
+    erp_workbook,
+    ["PurchaseOrders", "PurchaseOrder", "PO"]
+)
+suppliers = choose_sheet(
+    erp_workbook,
+    ["SupplierPerformance", "Supplier"]
+)
+production = choose_sheet(
+    erp_workbook,
+    ["ProductionOrders", "ProductionOrder", "WorkOrder"]
+)
 
 
 # ============================================================
-# 1. EBOM–MBOM MATCHING
+# RUN ANALYSIS
 # ============================================================
 
-bom = pd.DataFrame()
-
-if not plm_bom.empty and not erp_mbom.empty:
-
-    p = canonical(plm_bom, ["component_id", "product_id", "quantity"])
-    e = canonical(erp_mbom, ["component_id", "product_id", "quantity"])
-
-    if "component_id" in p and "component_id" in e:
-
-        p["component_id"] = p["component_id"].astype(str).str.strip()
-        e["component_id"] = e["component_id"].astype(str).str.strip()
-
-        join = ["component_id"]
-
-        if "product_id" in p and "product_id" in e:
-            join.append("product_id")
-
-        p = p.drop_duplicates(join)
-        e = e.drop_duplicates(join)
-
-        if "quantity" in p:
-            p = p.rename(columns={"quantity": "PLM_Quantity"})
-
-        if "quantity" in e:
-            e = e.rename(columns={"quantity": "ERP_Quantity"})
-
-        bom = p.merge(e, on=join, how="outer", indicator=True)
-
-        bom["Match_Status"] = bom["_merge"].map({
-            "both": "Matched",
-            "left_only": "PLM only",
-            "right_only": "ERP only"
-        })
-
-        if "PLM_Quantity" in bom and "ERP_Quantity" in bom:
-            bom["Quantity_Difference"] = (
-                numeric(bom["ERP_Quantity"]) -
-                numeric(bom["PLM_Quantity"])
-            )
-
-        bom = bom.drop(columns="_merge")
-
-        bom = bom.rename(columns={
-            "component_id": "Component_ID",
-            "product_id": "Product_ID"
-        })
+bom_result = analyze_bom(ebom, mbom)
+inventory_result = analyze_inventory(inventory)
+mrp_result = analyze_mrp(mrp, inventory)
+po_result = analyze_purchase_orders(purchase_orders)
+eco_result = analyze_eco(eco)
+supplier_result = analyze_suppliers(suppliers)
+production_result = analyze_production(production)
 
 
 # ============================================================
-# 2. INVENTORY
-# ============================================================
-
-inventory = pd.DataFrame()
-
-if not erp_inventory.empty:
-
-    inv = canonical(
-        erp_inventory,
-        ["component_id", "available_stock", "reserved_stock"]
-    )
-
-    if "component_id" in inv and "available_stock" in inv:
-
-        inventory["Component_ID"] = inv["component_id"]
-        inventory["Available_Stock"] = numeric(inv["available_stock"])
-
-        inventory["Reserved_Stock"] = (
-            numeric(inv["reserved_stock"]).fillna(0)
-            if "reserved_stock" in inv else 0
-        )
-
-        inventory["Net_Available"] = (
-            inventory["Available_Stock"] -
-            inventory["Reserved_Stock"]
-        )
-
-        inventory["Stock_Risk"] = inventory["Net_Available"].apply(
-            lambda x: "Unknown" if pd.isna(x)
-            else ("High" if x <= 0 else "Low")
-        )
-
-        inventory = inventory.drop_duplicates("Component_ID")
-
-
-# ============================================================
-# 3. MRP
-# ============================================================
-
-mrp = pd.DataFrame()
-
-if not erp_mrp.empty:
-
-    m = canonical(
-        erp_mrp,
-        [
-            "component_id", "required_quantity",
-            "available_stock", "reserved_stock",
-            "open_po_quantity", "required_date"
-        ]
-    )
-
-    if "component_id" in m and "required_quantity" in m:
-
-        mrp["Component_ID"] = m["component_id"]
-        mrp["Required_Quantity"] = numeric(m["required_quantity"])
-
-        mrp["Available_Stock"] = (
-            numeric(m["available_stock"])
-            if "available_stock" in m else pd.NA
-        )
-
-        mrp["Reserved_Stock"] = (
-            numeric(m["reserved_stock"]).fillna(0)
-            if "reserved_stock" in m else 0
-        )
-
-        mrp["Open_PO_Quantity"] = (
-            numeric(m["open_po_quantity"]).fillna(0)
-            if "open_po_quantity" in m else 0
-        )
-
-        mrp["Net_Stock"] = (
-            mrp["Available_Stock"] - mrp["Reserved_Stock"]
-        )
-
-        mrp["Total_Supply"] = (
-            mrp["Net_Stock"] + mrp["Open_PO_Quantity"]
-        )
-
-        mrp["Shortage"] = (
-            mrp["Required_Quantity"] - mrp["Total_Supply"]
-        ).clip(lower=0)
-
-        mrp["Coverage_Percent"] = (
-            mrp["Total_Supply"] /
-            mrp["Required_Quantity"].replace(0, pd.NA) * 100
-        ).round(1)
-
-        mrp["Risk"] = mrp["Shortage"].apply(
-            lambda x: "Unknown" if pd.isna(x)
-            else ("High" if x > 0 else "Low")
-        )
-
-        if "required_date" in m:
-            mrp["Required_Date"] = date_series(
-                m["required_date"]
-            ).dt.strftime("%Y-%m-%d")
-
-
-# ============================================================
-# 4. PURCHASE ORDER DELIVERY RISK
-# ============================================================
-
-po = pd.DataFrame()
-
-if not erp_po.empty:
-
-    p = canonical(
-        erp_po,
-        [
-            "po_number", "component_id", "supplier_id",
-            "open_po_quantity", "expected_delivery_date",
-            "actual_delivery_date", "required_date"
-        ]
-    )
-
-    if "expected_delivery_date" in p:
-
-        for key in [
-            "po_number", "component_id", "supplier_id",
-            "open_po_quantity"
-        ]:
-            if key in p:
-                po[key] = p[key]
-
-        po["Expected_Delivery_Date"] = date_series(
-            p["expected_delivery_date"]
-        )
-
-        if "actual_delivery_date" in p:
-            po["Actual_Delivery_Date"] = date_series(
-                p["actual_delivery_date"]
-            )
-
-        if "required_date" in p:
-            po["Required_Date"] = date_series(p["required_date"])
-
-        po["Days_To_Expected"] = (
-            po["Expected_Delivery_Date"] - TODAY
-        ).dt.days
-
-        def delivery_risk(row):
-            expected = row["Expected_Delivery_Date"]
-
-            if pd.isna(expected):
-                return "Unknown"
-
-            if pd.notna(row.get("Required_Date")):
-                if expected > row["Required_Date"]:
-                    return "High"
-
-            days = row["Days_To_Expected"]
-
-            if days < 0:
-                return "High"
-            if days <= 3:
-                return "Medium"
-
-            return "Low"
-
-        po["Delivery_Risk"] = po.apply(delivery_risk, axis=1)
-
-        if "Actual_Delivery_Date" in po:
-            po["Actual_Delay_Days"] = (
-                po["Actual_Delivery_Date"] -
-                po["Expected_Delivery_Date"]
-            ).dt.days
-
-        for col in [
-            "Expected_Delivery_Date",
-            "Actual_Delivery_Date",
-            "Required_Date"
-        ]:
-            if col in po:
-                po[col] = po[col].dt.strftime("%Y-%m-%d")
-
-        po = po.rename(columns={
-            "po_number": "PO_Number",
-            "component_id": "Component_ID",
-            "supplier_id": "Supplier_ID",
-            "open_po_quantity": "Open_PO_Quantity"
-        })
-
-
-# ============================================================
-# 5. ENGINEERING CHANGE IMPACT
-# ============================================================
-
-eco = pd.DataFrame()
-
-if not plm_eco.empty:
-
-    c = canonical(
-        plm_eco,
-        [
-            "component_id", "eco_id", "eco_status",
-            "old_quantity", "new_quantity",
-            "effective_date", "production_quantity"
-        ]
-    )
-
-    if all(x in c for x in [
-        "component_id", "old_quantity", "new_quantity"
-    ]):
-
-        eco["Component_ID"] = c["component_id"]
-        eco["Old_Quantity"] = numeric(c["old_quantity"])
-        eco["New_Quantity"] = numeric(c["new_quantity"])
-
-        eco["Quantity_Change"] = (
-            eco["New_Quantity"] - eco["Old_Quantity"]
-        )
-
-        eco["Production_Quantity"] = (
-            numeric(c["production_quantity"])
-            if "production_quantity" in c else 1
-        )
-
-        eco["Additional_Material_Requirement"] = (
-            eco["Quantity_Change"].clip(lower=0) *
-            eco["Production_Quantity"]
-        )
-
-        if "eco_id" in c:
-            eco["ECO_ID"] = c["eco_id"]
-
-        if "eco_status" in c:
-            eco["ECO_Status"] = c["eco_status"]
-
-        if "effective_date" in c:
-            eco["Effective_Date"] = date_series(
-                c["effective_date"]
-            ).dt.strftime("%Y-%m-%d")
-
-        eco["Risk"] = eco["Additional_Material_Requirement"].apply(
-            lambda x: "Unknown" if pd.isna(x)
-            else ("High" if x > 0 else "Low")
-        )
-
-
-# ============================================================
-# 6. SUPPLIER PERFORMANCE
-# ============================================================
-
-supplier = pd.DataFrame()
-
-if not erp_supplier.empty:
-
-    s = canonical(
-        erp_supplier,
-        [
-            "supplier_id", "supplier_name",
-            "expected_delivery_date", "actual_delivery_date"
-        ]
-    )
-
-    if all(x in s for x in [
-        "supplier_id", "expected_delivery_date",
-        "actual_delivery_date"
-    ]):
-
-        supplier["Supplier_ID"] = s["supplier_id"]
-
-        if "supplier_name" in s:
-            supplier["Supplier_Name"] = s["supplier_name"]
-
-        expected = date_series(s["expected_delivery_date"])
-        actual = date_series(s["actual_delivery_date"])
-
-        supplier["Delay_Days"] = (actual - expected).dt.days
-
-        supplier["Delivery_Status"] = supplier["Delay_Days"].apply(
-            lambda x: "Unknown" if pd.isna(x)
-            else ("High" if x > 0 else "Low")
-        )
-
-
-# ============================================================
-# 7. PRODUCTION SCHEDULE
-# ============================================================
-
-production = pd.DataFrame()
-
-if not erp_production.empty:
-
-    pr = canonical(
-        erp_production,
-        [
-            "production_order_id", "product_id",
-            "production_quantity", "production_start_date",
-            "production_end_date", "status"
-        ]
-    )
-
-    if "production_order_id" in pr:
-
-        production["Production_Order_ID"] = pr["production_order_id"]
-
-        for key, label in [
-            ("product_id", "Product_ID"),
-            ("production_quantity", "Production_Quantity"),
-            ("status", "Status")
-        ]:
-            if key in pr:
-                production[label] = pr[key]
-
-        if "production_start_date" in pr:
-            production["Start_Date"] = date_series(
-                pr["production_start_date"]
-            )
-
-        if "production_end_date" in pr:
-            production["End_Date"] = date_series(
-                pr["production_end_date"]
-            )
-
-            def schedule_risk(value):
-                if pd.isna(value):
-                    return "Unknown"
-
-                days = (value.normalize() - TODAY.normalize()).days
-
-                if days < 0:
-                    return "High"
-                if days <= 3:
-                    return "Medium"
-
-                return "Low"
-
-            production["Schedule_Risk"] = production["End_Date"].apply(
-                schedule_risk
-            )
-
-        for col in ["Start_Date", "End_Date"]:
-            if col in production:
-                production[col] = production[col].dt.strftime("%Y-%m-%d")
-
-
-# ============================================================
-# BUILD REPORT AND SAVE IT
+# COMBINED TABLES
 # ============================================================
 
 tables = {
-    "BOM_Matching": bom,
-    "Inventory": inventory,
-    "MRP": mrp,
-    "Purchase_Order_Risks": po,
-    "Engineering_Change_Impact": eco,
-    "Supplier_Performance": supplier,
-    "Production_Schedule": production
+    "BOM_Matching": bom_result,
+    "Inventory_Analysis": inventory_result,
+    "MRP_Analysis": mrp_result,
+    "Purchase_Order_Risks": po_result,
+    "Engineering_Change_Impact": eco_result,
+    "Supplier_Performance": supplier_result,
+    "Production_Schedule": production_result
 }
 
-metrics = risk_counts(tables)
 
-plm_file.seek(0)
-erp_file.seek(0)
+# ============================================================
+# REPORT METRICS
+# ============================================================
 
-plm_bytes = plm_file.getvalue()
-erp_bytes = erp_file.getvalue()
+metrics = {
+    "BOM Records": len(bom_result),
+    "BOM Mismatches": (
+        int((bom_result["Match_Status"] != "Matched").sum())
+        if not bom_result.empty else 0
+    ),
+    "Inventory High Risk": (
+        int((inventory_result["Stock_Risk"] == "High").sum())
+        if not inventory_result.empty else 0
+    ),
+    "MRP Shortage Items": (
+        int((mrp_result["MRP_Risk"] == "High").sum())
+        if not mrp_result.empty else 0
+    ),
+    "High PO Risks": (
+        int((po_result["Delivery_Risk"] == "High").sum())
+        if not po_result.empty else 0
+    ),
+    "High ECO Impacts": (
+        int((eco_result["Change_Risk"] == "High").sum())
+        if not eco_result.empty else 0
+    ),
+    "Supplier Delays": (
+        int((supplier_result["Delay_Days"] > 0).sum())
+        if not supplier_result.empty else 0
+    ),
+    "High Production Risks": (
+        int((production_result["Schedule_Risk"] == "High").sum())
+        if not production_result.empty else 0
+    )
+}
+
+
+# ============================================================
+# SAVE REPORT
+# ============================================================
 
 fingerprint = hashlib.sha256(
     plm_bytes + erp_bytes
@@ -1083,14 +1476,14 @@ fingerprint = hashlib.sha256(
 report_id = "RPT-" + fingerprint[:12].upper()
 
 save_report(
-    report_id,
-    plm_file.name,
-    erp_file.name,
-    fingerprint,
-    metrics,
-    tables,
-    plm_bytes,
-    erp_bytes
+    report_id=report_id,
+    plm_filename=plm_file.name,
+    erp_filename=erp_file.name,
+    fingerprint=fingerprint,
+    metrics=metrics,
+    tables=tables,
+    plm_bytes=plm_bytes,
+    erp_bytes=erp_bytes
 )
 
 
@@ -1100,268 +1493,247 @@ save_report(
 
 if page == "Executive Dashboard":
 
-    st.header("Executive Dashboard")
+    st.title("Executive Dashboard")
 
-    st.caption(f"Current analysis report: {report_id}")
+    st.caption(
+        f"Analysis generated: {datetime.now().strftime('%d-%m-%Y %H:%M:%S')}"
+    )
 
-    cols = st.columns(4)
-    cols[0].metric("🔴 High Risk", metrics["High_Risk"])
-    cols[1].metric("🟠 Medium Risk", metrics["Medium_Risk"])
-    cols[2].metric("🟢 Low Risk", metrics["Low_Risk"])
-    cols[3].metric("⚪ Unknown", metrics["Unknown"])
+    st.success(f"Analysis report saved: {report_id}")
 
-    st.divider()
+    st.markdown("### Overall Risk and Performance Indicators")
 
-    # 1 BOM MATCHING
-    st.subheader("1. EBOM–MBOM Component Matching")
+    metric([
+        ("BOM Mismatches", metrics["BOM Mismatches"]),
+        ("Inventory High Risk", metrics["Inventory High Risk"]),
+        ("MRP Shortages", metrics["MRP Shortage Items"]),
+        ("High PO Risks", metrics["High PO Risks"])
+    ])
 
-    if not bom.empty:
-        counts = bom["Match_Status"].value_counts().reset_index()
-        counts.columns = ["Status", "Records"]
-
-        st.plotly_chart(
-            px.pie(
-                counts,
-                names="Status",
-                values="Records",
-                hole=0.4,
-                color="Status",
-                color_discrete_map={
-                    "Matched": GREEN,
-                    "PLM only": RED,
-                    "ERP only": AMBER
-                }
-            ),
-            use_container_width=True
-        )
-    else:
-        st.warning("BOM data unavailable. Check EBOM and MBOM sheets.")
-
-    # 2 INVENTORY
-    st.subheader("2. Inventory Availability")
-
-    if not inventory.empty:
-        st.plotly_chart(
-            px.bar(
-                inventory,
-                x="Component_ID",
-                y="Net_Available",
-                color="Stock_Risk",
-                color_discrete_map={
-                    "High": RED,
-                    "Low": GREEN,
-                    "Unknown": GREY
-                },
-                title="Net available inventory"
-            ),
-            use_container_width=True
-        )
-    else:
-        st.warning("Inventory data unavailable.")
-
-    # 3 MRP
-    st.subheader("3. MRP Shortage and Supply Coverage")
-
-    if not mrp.empty:
-        metric([
-            ("Shortage Lines", int((mrp["Shortage"] > 0).sum())),
-            ("Total Shortage", f"{mrp['Shortage'].sum():,.0f}"),
-            ("Average Coverage", f"{mrp['Coverage_Percent'].mean():.1f}%")
-        ])
-
-        st.plotly_chart(
-            px.bar(
-                mrp,
-                x="Component_ID",
-                y="Shortage",
-                color="Risk",
-                color_discrete_map={
-                    "High": RED,
-                    "Low": GREEN,
-                    "Unknown": GREY
-                },
-                title="Material shortage by component"
-            ),
-            use_container_width=True
-        )
-    else:
-        st.warning("MRP data unavailable.")
-
-    # 4 PURCHASE ORDERS
-    st.subheader("4. Purchase Order Delivery Risks")
-
-    if not po.empty:
-        risk = po["Delivery_Risk"].value_counts().reset_index()
-        risk.columns = ["Risk", "Records"]
-
-        st.plotly_chart(
-            px.bar(
-                risk,
-                x="Risk",
-                y="Records",
-                color="Risk",
-                color_discrete_map={
-                    "High": RED,
-                    "Medium": AMBER,
-                    "Low": GREEN,
-                    "Unknown": GREY
-                }
-            ),
-            use_container_width=True
-        )
-
-        colour_table(po, ["Delivery_Risk"])
-    else:
-        st.warning("Purchase order data unavailable.")
-
-    # 5 ECO
-    st.subheader("5. Engineering Change Material Impact")
-
-    if not eco.empty:
-        st.metric(
-            "Additional Material Requirement",
-            f"{eco['Additional_Material_Requirement'].sum():,.0f}"
-        )
-
-        st.plotly_chart(
-            px.bar(
-                eco,
-                x="Component_ID",
-                y="Additional_Material_Requirement",
-                color="Risk",
-                color_discrete_map={
-                    "High": RED,
-                    "Low": GREEN,
-                    "Unknown": GREY
-                }
-            ),
-            use_container_width=True
-        )
-    else:
-        st.warning("ECO data unavailable.")
-
-    # 6 SUPPLIER
-    st.subheader("6. Supplier Delivery Performance")
-
-    if not supplier.empty:
-        summary = supplier.groupby(
-            "Supplier_ID", dropna=False
-        ).agg(
-            Deliveries=("Delay_Days", "count"),
-            Average_Delay=("Delay_Days", "mean")
-        ).reset_index()
-
-        st.plotly_chart(
-            px.bar(
-                summary,
-                x="Supplier_ID",
-                y="Average_Delay",
-                title="Average supplier delivery delay"
-            ),
-            use_container_width=True
-        )
-
-        colour_table(supplier, ["Delivery_Status"])
-    else:
-        st.warning("Supplier data unavailable.")
-
-    # 7 PRODUCTION
-    st.subheader("7. Production Schedule Risk")
-
-    if not production.empty and "Schedule_Risk" in production:
-        risk = production["Schedule_Risk"].value_counts().reset_index()
-        risk.columns = ["Risk", "Orders"]
-
-        st.plotly_chart(
-            px.pie(
-                risk,
-                names="Risk",
-                values="Orders",
-                hole=0.4,
-                color="Risk",
-                color_discrete_map={
-                    "High": RED,
-                    "Medium": AMBER,
-                    "Low": GREEN,
-                    "Unknown": GREY
-                }
-            ),
-            use_container_width=True
-        )
-
-        colour_table(production, ["Schedule_Risk"])
-    else:
-        st.warning("Production schedule data unavailable.")
+    metric([
+        ("High ECO Impacts", metrics["High ECO Impacts"]),
+        ("Supplier Delays", metrics["Supplier Delays"]),
+        ("Production Risks", metrics["High Production Risks"]),
+        ("Total BOM Records", metrics["BOM Records"])
+    ])
 
     st.divider()
 
-    st.success(f"Analysis saved. Report ID: {report_id}")
+    chart_bom(bom_result)
+    st.divider()
 
-    st.info(
-        "Risk classifications are based on the available uploaded data. "
-        "Unknown means the required data is missing or invalid; it does "
-        "not mean low risk."
+    chart_inventory(inventory_result)
+    st.divider()
+
+    chart_mrp(mrp_result)
+    st.divider()
+
+    chart_purchase_orders(po_result)
+    st.divider()
+
+    chart_eco(eco_result)
+    st.divider()
+
+    chart_suppliers(supplier_result)
+    st.divider()
+
+    chart_production(production_result)
+
+    st.divider()
+
+    st.subheader("Download Complete Analysis")
+
+    excel_bytes = download_excel(tables)
+
+    st.download_button(
+        "Download All Seven Analysis Sections",
+        data=excel_bytes,
+        file_name="PLM_ERP_Intelligence_Analysis.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
 
 
 # ============================================================
-# DETAIL PAGES
+# BOM MATCHING PAGE
 # ============================================================
 
 elif page == "BOM Matching":
-    st.header("EBOM–MBOM Matching")
-    show_table(bom)
+
+    st.title("BOM Matching: PLM EBOM vs ERP MBOM")
+
+    chart_bom(bom_result)
+
+    if not bom_result.empty:
+        mismatch = bom_result[
+            bom_result["Match_Status"] != "Matched"
+        ]
+
+        st.subheader("Components Requiring Attention")
+        show_table(mismatch)
+
+        download_csv(
+            bom_result,
+            "BOM_Matching_Analysis.csv"
+        )
+
+
+# ============================================================
+# INVENTORY AND MRP PAGE
+# ============================================================
 
 elif page == "Inventory and MRP":
-    st.header("Inventory Availability")
-    colour_table(inventory, ["Stock_Risk"])
 
-    st.header("Material Requirements Planning")
-    colour_table(mrp, ["Risk"])
+    st.title("Inventory and Material Requirements Planning")
+
+    st.subheader("Inventory")
+
+    chart_inventory(inventory_result)
+
+    st.divider()
+
+    st.subheader("MRP")
+
+    chart_mrp(mrp_result)
+
+    if not mrp_result.empty:
+        download_csv(
+            mrp_result,
+            "MRP_Analysis.csv"
+        )
+
+
+# ============================================================
+# PURCHASE ORDER PAGE
+# ============================================================
 
 elif page == "Purchase Order Risks":
-    st.header("Purchase Order Delivery Risks")
-    colour_table(po, ["Delivery_Risk"])
+
+    st.title("Purchase Order Delivery Risk Monitoring")
+
+    chart_purchase_orders(po_result)
+
+    if not po_result.empty:
+        st.subheader("High-Risk Purchase Orders")
+
+        high_risk = po_result[
+            po_result["Delivery_Risk"] == "High"
+        ]
+
+        show_table(high_risk)
+
+        download_csv(
+            po_result,
+            "Purchase_Order_Risk_Analysis.csv"
+        )
+
+
+# ============================================================
+# ENGINEERING CHANGE PAGE
+# ============================================================
 
 elif page == "Engineering Change Impact":
-    st.header("Engineering Change Impact")
-    st.write(
-        "Additional material = max(New Quantity − Old Quantity, 0) "
-        "× Production Quantity."
-    )
-    colour_table(eco, ["Risk"])
+
+    st.title("Engineering Change Impact Analysis")
+
+    chart_eco(eco_result)
+
+    if not eco_result.empty:
+        st.subheader("Changes Requiring Material Review")
+
+        high_impact = eco_result[
+            eco_result["Change_Risk"] == "High"
+        ]
+
+        show_table(high_impact)
+
+        download_csv(
+            eco_result,
+            "Engineering_Change_Impact.csv"
+        )
+
+
+# ============================================================
+# SUPPLIER PAGE
+# ============================================================
 
 elif page == "Supplier Performance":
-    st.header("Supplier Performance")
-    colour_table(supplier, ["Delivery_Status"])
+
+    st.title("Supplier Performance Monitoring")
+
+    chart_suppliers(supplier_result)
+
+    if not supplier_result.empty:
+        st.subheader("Supplier Delay Records")
+
+        delayed = supplier_result[
+            supplier_result["Delay_Days"] > 0
+        ]
+
+        show_table(delayed)
+
+        download_csv(
+            supplier_result,
+            "Supplier_Performance_Analysis.csv"
+        )
+
+
+# ============================================================
+# PRODUCTION PAGE
+# ============================================================
 
 elif page == "Production Schedule":
-    st.header("Production Schedule")
-    colour_table(production, ["Schedule_Risk"])
+
+    st.title("Production Schedule and Order Risk")
+
+    chart_production(production_result)
+
+    if not production_result.empty:
+        st.subheader("High-Risk Production Orders")
+
+        high_risk = production_result[
+            production_result["Schedule_Risk"] == "High"
+        ]
+
+        show_table(high_risk)
+
+        download_csv(
+            production_result,
+            "Production_Schedule_Analysis.csv"
+        )
+
+
+# ============================================================
+# DATA EXPLORER
+# ============================================================
 
 elif page == "Data Explorer":
 
-    st.header("Data Explorer")
+    st.title("Data Explorer")
 
-    source = st.selectbox("Select workbook", ["PLM", "ERP"])
+    table_name = st.selectbox(
+        "Select analysis table",
+        list(tables.keys())
+    )
 
-    sheets = plm_sheets if source == "PLM" else erp_sheets
+    selected_table = tables[table_name]
 
-    if sheets:
-        sheet_name = st.selectbox("Select sheet", list(sheets.keys()))
-        selected = sheets[sheet_name]
-
+    if selected_table.empty:
+        st.info(
+            "This analysis table is empty. "
+            "Check whether the relevant sheet and required columns "
+            "are present in the uploaded workbook."
+        )
+    else:
         st.write(
-            f"Rows: {len(selected)} | Columns: {len(selected.columns)}"
+            f"Records: {len(selected_table):,} | "
+            f"Columns: {len(selected_table.columns)}"
         )
 
-        show_table(selected)
+        show_table(selected_table, height=500)
 
-        st.download_button(
-            "Download selected sheet as CSV",
-            selected.to_csv(index=False).encode("utf-8"),
-            file_name=f"{sheet_name}.csv",
-            mime="text/csv"
+        download_csv(
+            selected_table,
+            f"{table_name}.csv"
         )
 
 
@@ -1369,9 +1741,9 @@ elif page == "Data Explorer":
 # FOOTER
 # ============================================================
 
-st.divider()
-
-st.caption(
-    "PLM–ERP Intelligence Dashboard | "
-    "Developed by TEJESHWINI KALEKAR"
-)
+st.markdown("""
+<div class="footer">
+    PLM–ERP Intelligence Dashboard<br>
+    Developed by <b>TEJESHWINI KALEKAR</b>
+</div>
+""", unsafe_allow_html=True)
