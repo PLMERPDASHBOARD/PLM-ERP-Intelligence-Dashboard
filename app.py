@@ -1,14 +1,17 @@
 
+import sqlite3
+import os
+import json
+import hashlib
+from datetime import datetime
+
+DB_PATH = os.environ.get("DB_PATH", "plm_erp_reports.db")
+
+
 def get_connection():
-    connection = sqlite3.connect(
-        DB_PATH,
-        timeout=30,
-        check_same_thread=False
-    )
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
 
-    connection.execute("PRAGMA busy_timeout = 30000")
-
-    connection.execute("""
+    conn.execute("""
         CREATE TABLE IF NOT EXISTS reports (
             report_id TEXT PRIMARY KEY,
             created_at TEXT,
@@ -22,17 +25,16 @@ def get_connection():
         )
     """)
 
-    # Check the existing database structure
+    # Check existing database columns
     existing_columns = {
         row[1]
-        for row in connection.execute(
+        for row in conn.execute(
             "PRAGMA table_info(reports)"
         ).fetchall()
     }
 
-    # Add missing columns to older database tables
+    # Add columns missing from older database versions
     required_columns = {
-        "report_id": "TEXT",
         "created_at": "TEXT",
         "plm_filename": "TEXT",
         "erp_filename": "TEXT",
@@ -43,11 +45,19 @@ def get_connection():
         "erp_file": "BLOB"
     }
 
-    for column, data_type in required_columns.items():
+    for column, column_type in required_columns.items():
         if column not in existing_columns:
-            connection.execute(
-                f"ALTER TABLE reports ADD COLUMN {column} {data_type}"
+            conn.execute(
+                f"ALTER TABLE reports ADD COLUMN {column} {column_type}"
             )
 
-    connection.commit()
-    return connection
+    # Preserve old metrics data if the old column exists
+    if "metrics" in existing_columns:
+        conn.execute("""
+            UPDATE reports
+            SET metrics_json = metrics
+            WHERE metrics_json IS NULL
+        """)
+
+    conn.commit()
+    return conn
