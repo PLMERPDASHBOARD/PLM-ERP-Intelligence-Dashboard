@@ -1,8 +1,8 @@
 
-# ================================================================
+# ============================================================
 # PLM-ERP INTELLIGENCE DASHBOARD
 # Developed by TEJESHWNI KALEKAR
-# ================================================================
+# ============================================================
 
 import streamlit as st
 import pandas as pd
@@ -17,90 +17,63 @@ import re
 from datetime import datetime, date
 
 
-# ================================================================
+# ============================================================
 # PAGE CONFIGURATION
-# ================================================================
+# ============================================================
 
 st.set_page_config(
     page_title="PLM-ERP Intelligence Dashboard",
     page_icon="📊",
-    layout="wide",
-    initial_sidebar_state="expanded"
+    layout="wide"
 )
 
-# High-contrast theme colours
 RED = "#B71C1C"
-DARK_RED = "#7F0000"
 AMBER = "#F9A825"
 GREEN = "#1B5E20"
 BLUE = "#1565C0"
 DARK = "#263238"
-GREY = "#607D8B"
 
 DB_PATH = os.environ.get("DB_PATH", "plm_erp_reports.db")
 
 
-# ================================================================
-# CUSTOM CSS
-# ================================================================
+# ============================================================
+# DESIGN
+# ============================================================
 
 st.markdown("""
 <style>
-    .main {
-        background-color: #F4F6F9;
-    }
+.main {background-color:#F4F6F9;}
 
-    .dashboard-header {
-        background: linear-gradient(100deg, #263238, #37474F);
-        padding: 25px;
-        border-radius: 12px;
-        color: white;
-        margin-bottom: 20px;
-    }
+.dashboard-header {
+    background:linear-gradient(100deg,#263238,#37474F);
+    padding:25px;
+    border-radius:12px;
+    color:white;
+    margin-bottom:20px;
+}
 
-    .dashboard-header h1 {
-        color: white;
-        margin-bottom: 5px;
-    }
+.dashboard-header h1 {color:white;}
+.dashboard-header p {color:#ECEFF1;}
 
-    .dashboard-header p {
-        color: #ECEFF1;
-        margin-bottom: 0;
-    }
+div[data-testid="stMetric"] {
+    background:white;
+    border-left:5px solid #1565C0;
+    padding:14px;
+    border-radius:9px;
+}
 
-    div[data-testid="stMetric"] {
-        background: white;
-        border-left: 5px solid #1565C0;
-        padding: 15px;
-        border-radius: 9px;
-        box-shadow: 0 2px 6px rgba(0,0,0,0.08);
-    }
-
-    div[data-testid="stMetric"] label {
-        color: #263238 !important;
-    }
-
-    .section-heading {
-        color: #263238;
-        font-size: 22px;
-        font-weight: 700;
-        padding-top: 12px;
-        padding-bottom: 8px;
-    }
-
-    .footer {
-        text-align: center;
-        color: #607D8B;
-        padding: 20px;
-        font-size: 13px;
-    }
+.footer {
+    text-align:center;
+    color:#607D8B;
+    padding:20px;
+}
 </style>
 """, unsafe_allow_html=True)
 
 
-# ================================================================
-# DATABASE AND AUTOMATIC SCHEMA MIGRATION
-# ================================================================
+# ============================================================
+# DATABASE WITH AUTOMATIC MIGRATION
+# ============================================================
 
 def get_connection():
 
@@ -123,14 +96,12 @@ def get_connection():
         )
     """)
 
-    existing_columns = {
-        row[1]
-        for row in conn.execute(
-            "PRAGMA table_info(reports)"
-        ).fetchall()
+    existing = {
+        row[1] for row in
+        conn.execute("PRAGMA table_info(reports)").fetchall()
     }
 
-    required_columns = {
+    required = {
         "report_id": "TEXT",
         "created_at": "TEXT",
         "plm_filename": "TEXT",
@@ -142,64 +113,52 @@ def get_connection():
         "erp_file": "BLOB"
     }
 
-    for column, data_type in required_columns.items():
-
-        if column not in existing_columns:
-
+    for name, dtype in required.items():
+        if name not in existing:
             conn.execute(
-                f"ALTER TABLE reports ADD COLUMN "
-                f"{column} {data_type}"
+                f"ALTER TABLE reports ADD COLUMN {name} {dtype}"
             )
 
-    # Preserve metrics from an older database version.
-    if "metrics" in existing_columns:
-
+    if "metrics" in existing:
         conn.execute("""
             UPDATE reports
-            SET metrics_json = metrics
+            SET metrics_json=metrics
             WHERE metrics_json IS NULL
         """)
 
     conn.commit()
-
     return conn
 
 
 def save_report(
-    plm_filename,
-    erp_filename,
-    fingerprint,
-    metrics,
-    tables,
-    plm_bytes,
-    erp_bytes
+    plm_name, erp_name, fingerprint,
+    metrics, tables, plm_bytes, erp_bytes
 ):
 
     conn = get_connection()
 
     report_id = "RPT-" + fingerprint[:12]
 
-    metrics_json = json.dumps(
-        metrics,
-        default=str
-    )
-
-    tables_json = json.dumps(
-        tables,
-        default=str
-    )
-
-    # Update an existing report with the same fingerprint.
     existing = conn.execute(
         "SELECT report_id FROM reports WHERE fingerprint=?",
         (fingerprint,)
     ).fetchone()
 
+    values = (
+        datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        plm_name,
+        erp_name,
+        json.dumps(metrics, default=str),
+        json.dumps(tables, default=str),
+        plm_bytes,
+        erp_bytes
+    )
+
     if existing:
 
         conn.execute("""
-            UPDATE reports
-            SET created_at=?,
+            UPDATE reports SET
+                created_at=?,
                 plm_filename=?,
                 erp_filename=?,
                 metrics_json=?,
@@ -207,42 +166,23 @@ def save_report(
                 plm_file=?,
                 erp_file=?
             WHERE fingerprint=?
-        """, (
-            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            plm_filename,
-            erp_filename,
-            metrics_json,
-            tables_json,
-            plm_bytes,
-            erp_bytes,
-            fingerprint
-        ))
+        """, values + (fingerprint,))
 
     else:
 
         conn.execute("""
             INSERT INTO reports (
-                report_id,
-                created_at,
-                plm_filename,
-                erp_filename,
-                fingerprint,
-                metrics_json,
-                tables_json,
-                plm_file,
-                erp_file
+                report_id, created_at,
+                plm_filename, erp_filename,
+                fingerprint, metrics_json,
+                tables_json, plm_file, erp_file
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             report_id,
-            datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            plm_filename,
-            erp_filename,
-            fingerprint,
-            metrics_json,
-            tables_json,
-            plm_bytes,
-            erp_bytes
+            values[0], values[1], values[2],
+            fingerprint, values[3], values[4],
+            values[5], values[6]
         ))
 
     conn.commit()
@@ -256,18 +196,13 @@ def get_reports():
     conn = get_connection()
 
     rows = conn.execute("""
-        SELECT
-            report_id,
-            created_at,
-            plm_filename,
-            erp_filename,
-            fingerprint
+        SELECT report_id, created_at,
+               plm_filename, erp_filename
         FROM reports
         ORDER BY created_at DESC
     """).fetchall()
 
     conn.close()
-
     return rows
 
 
@@ -276,24 +211,15 @@ def load_report(report_id):
     conn = get_connection()
 
     row = conn.execute("""
-        SELECT
-            report_id,
-            created_at,
-            plm_filename,
-            erp_filename,
-            metrics_json,
-            tables_json,
-            plm_file,
-            erp_file
+        SELECT report_id, created_at,
+               plm_filename, erp_filename,
+               metrics_json, tables_json,
+               plm_file, erp_file
         FROM reports
         WHERE report_id=?
     """, (report_id,)).fetchone()
 
     conn.close()
-
-    if row is None:
-        return None
-
     return row
 
 
@@ -310,36 +236,9 @@ def delete_report(report_id):
     conn.close()
 
 
-# ================================================================
-# WORKBOOK READING
-# ================================================================
-
-def read_workbook(file_bytes):
-
-    workbook = pd.ExcelFile(
-        io.BytesIO(file_bytes)
-    )
-
-    sheets = {}
-
-    for sheet_name in workbook.sheet_names:
-
-        df = pd.read_excel(
-            io.BytesIO(file_bytes),
-            sheet_name=sheet_name
-        )
-
-        df.columns = [
-            str(c).strip()
-            for c in df.columns
-        ]
-
-        sheets[sheet_name] = df.dropna(
-            how="all"
-        )
-
-    return sheets
-
+# ============================================================
+# COLUMN AND SHEET DETECTION
+# ============================================================
 
 def clean_name(value):
 
@@ -355,219 +254,258 @@ def find_column(df, aliases):
     if df is None or df.empty:
         return None
 
-    lookup = {
-        clean_name(column): column
-        for column in df.columns
+    columns = {
+        clean_name(c): c for c in df.columns
     }
 
     for alias in aliases:
 
         key = clean_name(alias)
 
-        if key in lookup:
-            return lookup[key]
+        if key in columns:
+            return columns[key]
 
     return None
 
 
-def find_sheet(sheets, keywords):
+def find_sheet(sheets, keywords, required_columns=None):
 
-    for sheet_name, df in sheets.items():
+    # First search by sheet name.
+    for name, df in sheets.items():
 
-        name = clean_name(sheet_name)
+        cleaned = clean_name(name)
 
-        if any(
-            clean_name(keyword) in name
-            for keyword in keywords
-        ):
-
+        if any(clean_name(k) in cleaned for k in keywords):
             if not df.empty:
                 return df.copy()
 
-    for df in sheets.values():
+    # If the sheet name differs, identify it by column headings.
+    if required_columns:
 
-        if not df.empty:
-            return df.copy()
+        for name, df in sheets.items():
+
+            if df.empty:
+                continue
+
+            found = all(
+                find_column(df, aliases) is not None
+                for aliases in required_columns
+            )
+
+            if found:
+                return df.copy()
 
     return pd.DataFrame()
 
 
-def number_column(df, aliases, default=0):
+def number_column(df, aliases):
 
-    column = find_column(df, aliases)
+    col = find_column(df, aliases)
 
-    if column is None:
-        return pd.Series(default, index=df.index)
+    if col is None:
+        return pd.Series(float("nan"), index=df.index)
 
-    return pd.to_numeric(
-        df[column],
-        errors="coerce"
-    ).fillna(default)
+    return pd.to_numeric(df[col], errors="coerce")
 
 
-def text_column(df, aliases, default="Unknown"):
+def read_workbook(file_bytes):
 
-    column = find_column(df, aliases)
+    workbook = pd.ExcelFile(io.BytesIO(file_bytes))
 
-    if column is None:
-        return pd.Series(default, index=df.index)
+    sheets = {}
 
-    return df[column].fillna(default).astype(str)
+    for name in workbook.sheet_names:
 
-
-def date_column(df, aliases):
-
-    column = find_column(df, aliases)
-
-    if column is None:
-        return pd.Series(
-            pd.NaT,
-            index=df.index
+        df = pd.read_excel(
+            io.BytesIO(file_bytes),
+            sheet_name=name
         )
 
-    return pd.to_datetime(
-        df[column],
-        errors="coerce"
-    )
+        df.columns = [
+            str(c).strip() for c in df.columns
+        ]
+
+        sheets[name] = df.dropna(how="all")
+
+    return sheets
 
 
-def metric(items):
+# ============================================================
+# COLUMN ALIASES
+# ============================================================
 
-    if not items:
-        return
+ID_COLUMNS = [
+    "Component_ID", "Item_ID", "Part_Number",
+    "Material_ID", "Item_Code", "Component",
+    "Product_Code", "Item"
+]
 
-    columns = st.columns(len(items))
+QTY_COLUMNS = [
+    "Quantity", "Qty", "BOM_Qty",
+    "Component_Qty", "Required_Qty",
+    "Required_Quantity", "Item_Qty"
+]
 
-    for column, (label, value) in zip(columns, items):
+STOCK_COLUMNS = [
+    "Available_Stock", "Stock_Qty",
+    "Quantity_On_Hand", "Current_Stock",
+    "Available_Qty", "Stock",
+    "Current_Quantity", "On_Hand_Qty",
+    "Qty_On_Hand", "Closing_Stock",
+    "Balance_Qty", "Inventory_Qty",
+    "Available_Quantity", "Stock_Quantity",
+    "Actual_Stock", "Total_Stock",
+    "Warehouse_Stock", "Opening_Stock"
+]
 
-        column.metric(
-            label,
-            value
-        )
+REORDER_COLUMNS = [
+    "Reorder_Level", "Safety_Stock",
+    "Minimum_Stock", "Min_Stock",
+    "Reorder_Point", "Minimum_Quantity",
+    "Safety_Stock_Qty", "Reorder_Qty"
+]
+
+REQUIRED_COLUMNS = [
+    "Required_Qty", "Requirement_Qty",
+    "Demand_Qty", "Total_Requirement",
+    "Gross_Requirement", "Planned_Qty",
+    "Total_Required_Qty", "MRP_Qty",
+    "Required_Quantity", "Net_Requirement",
+    "Gross_Requirement_Qty", "Demand",
+    "Total_Demand", "Production_Requirement"
+]
+
+AVAILABLE_COLUMNS = [
+    "Available_Qty", "Available_Stock",
+    "Stock_Qty", "Available",
+    "On_Hand_Qty", "Current_Stock",
+    "Inventory_Qty", "Available_Quantity",
+    "Stock_Available", "Projected_Available",
+    "Free_Stock", "Net_Available",
+    "Warehouse_Stock"
+]
+
+DUE_COLUMNS = [
+    "Planned_Completion_Date", "Due_Date",
+    "Required_Date", "Scheduled_Date",
+    "Production_Due_Date", "Delivery_Date",
+    "Planned_Date", "End_Date",
+    "Target_Completion_Date", "Start_Date",
+    "Planned_End_Date", "Expected_Completion_Date",
+    "Production_Date", "Schedule_Date"
+]
+
+ACTUAL_DATE_COLUMNS = [
+    "Actual_Completion_Date", "Completed_Date",
+    "Actual_Date", "Actual_Finish_Date",
+    "Completion_Date", "Finished_Date"
+]
 
 
-# ================================================================
-# DATA PREPARATION
-# ================================================================
+# ============================================================
+# FIND WORKBOOK SHEETS
+# ============================================================
 
 def prepare_data(plm_sheets, erp_sheets):
 
-    plm_ebom = find_sheet(
-        plm_sheets,
-        ["ebom", "bom", "engineering", "component"]
-    )
-
-    erp_mbom = find_sheet(
-        erp_sheets,
-        ["mbom", "bom", "manufacturing"]
-    )
-
-    inventory = find_sheet(
-        erp_sheets,
-        ["inventory", "stock", "warehouse"]
-    )
-
-    mrp = find_sheet(
-        erp_sheets,
-        ["mrp", "materialrequirement", "planning"]
-    )
-
-    purchase = find_sheet(
-        erp_sheets,
-        ["purchaseorder", "purchase", "po"]
-    )
-
-    supplier = find_sheet(
-        erp_sheets,
-        ["supplier", "vendor", "deliveryperformance"]
-    )
-
-    production = find_sheet(
-        erp_sheets,
-        ["production", "workorder", "manufacturingorder"]
-    )
-
-    eco = find_sheet(
-        plm_sheets,
-        ["eco", "engineeringchange", "changeorder", "revision"]
-    )
-
     return {
-        "EBOM": plm_ebom,
-        "MBOM": erp_mbom,
-        "Inventory": inventory,
-        "MRP": mrp,
-        "Purchase Orders": purchase,
-        "Suppliers": supplier,
-        "Production": production,
-        "ECO": eco
+
+        "EBOM": find_sheet(
+            plm_sheets,
+            ["ebom", "engineeringbom", "engineeringbill"],
+            [ID_COLUMNS, QTY_COLUMNS]
+        ),
+
+        "MBOM": find_sheet(
+            erp_sheets,
+            ["mbom", "manufacturingbom", "manufacturingbill"],
+            [ID_COLUMNS, QTY_COLUMNS]
+        ),
+
+        "Inventory": find_sheet(
+            erp_sheets,
+            ["inventory", "stock", "warehouse"],
+            [STOCK_COLUMNS]
+        ),
+
+        "MRP": find_sheet(
+            erp_sheets,
+            ["mrp", "materialrequirement", "planning"],
+            [REQUIRED_COLUMNS, AVAILABLE_COLUMNS]
+        ),
+
+        "Purchase": find_sheet(
+            erp_sheets,
+            ["purchaseorder", "purchase", "po"],
+            [[
+                "Expected_Delivery_Date", "Due_Date",
+                "Required_Date", "Delivery_Date"
+            ]]
+        ),
+
+        "Supplier": find_sheet(
+            erp_sheets,
+            ["supplier", "vendor", "deliveryperformance"]
+        ),
+
+        "Production": find_sheet(
+            erp_sheets,
+            ["production", "workorder", "manufacturingorder"],
+            [DUE_COLUMNS]
+        ),
+
+        "ECO": find_sheet(
+            plm_sheets,
+            ["eco", "engineeringchange", "changeorder", "revision"]
+        )
     }
 
 
-# ================================================================
-# 1. EBOM - MBOM COMPARISON
-# ================================================================
+# ============================================================
+# 1. EBOM - MBOM ANALYSIS
+# ============================================================
 
 def analyze_bom(data):
 
-    ebom = data["EBOM"].copy()
-    mbom = data["MBOM"].copy()
+    a = data["EBOM"].copy()
+    b = data["MBOM"].copy()
 
-    id_aliases = [
-        "Component_ID", "Item_ID", "Part_Number",
-        "Material_ID", "Item_Code", "Component"
-    ]
-
-    qty_aliases = [
-        "Quantity", "Qty", "BOM_Qty",
-        "Component_Qty", "Required_Qty"
-    ]
-
-    if ebom.empty or mbom.empty:
+    if a.empty or b.empty:
         return pd.DataFrame()
 
-    plm_id = find_column(ebom, id_aliases)
-    erp_id = find_column(mbom, id_aliases)
+    aid = find_column(a, ID_COLUMNS)
+    bid = find_column(b, ID_COLUMNS)
 
-    if not plm_id or not erp_id:
+    aq = find_column(a, QTY_COLUMNS)
+    bq = find_column(b, QTY_COLUMNS)
+
+    if not all([aid, bid, aq, bq]):
         return pd.DataFrame()
 
-    plm_qty = find_column(ebom, qty_aliases)
-    erp_qty = find_column(mbom, qty_aliases)
-
-    if not plm_qty or not erp_qty:
-        return pd.DataFrame()
-
-    left = ebom[[plm_id, plm_qty]].copy()
-    right = mbom[[erp_id, erp_qty]].copy()
+    left = a[[aid, aq]].copy()
+    right = b[[bid, bq]].copy()
 
     left.columns = ["Component_ID", "EBOM_Qty"]
     right.columns = ["Component_ID", "MBOM_Qty"]
 
     left["EBOM_Qty"] = pd.to_numeric(
-        left["EBOM_Qty"],
-        errors="coerce"
+        left["EBOM_Qty"], errors="coerce"
     )
 
     right["MBOM_Qty"] = pd.to_numeric(
-        right["MBOM_Qty"],
-        errors="coerce"
+        right["MBOM_Qty"], errors="coerce"
     )
 
     left = left.groupby(
-        "Component_ID",
-        as_index=False
+        "Component_ID", as_index=False
     )["EBOM_Qty"].sum()
 
     right = right.groupby(
-        "Component_ID",
-        as_index=False
+        "Component_ID", as_index=False
     )["MBOM_Qty"].sum()
 
     result = left.merge(
-        right,
-        on="Component_ID",
-        how="outer"
+        right, on="Component_ID", how="outer"
     )
 
     result["EBOM_Qty"] = result["EBOM_Qty"].fillna(0)
@@ -586,9 +524,9 @@ def analyze_bom(data):
     return result
 
 
-# ================================================================
-# 2. INVENTORY RISK
-# ================================================================
+# ============================================================
+# 2. INVENTORY RISK ANALYSIS
+# ============================================================
 
 def analyze_inventory(df):
 
@@ -597,46 +535,61 @@ def analyze_inventory(df):
 
     result = df.copy()
 
-    stock_col = find_column(
-        result,
-        ["Available_Stock", "Stock_Qty", "Quantity_On_Hand",
-         "Current_Stock", "Available_Qty", "Stock"]
-    )
+    stock_col = find_column(result, STOCK_COLUMNS)
+    reorder_col = find_column(result, REORDER_COLUMNS)
 
-    reorder_col = find_column(
-        result,
-        ["Reorder_Level", "Safety_Stock", "Minimum_Stock",
-         "Min_Stock"]
-    )
-
-    if not stock_col or not reorder_col:
+    if not stock_col:
         return pd.DataFrame()
 
     result["Available_Stock"] = pd.to_numeric(
-        result[stock_col],
-        errors="coerce"
+        result[stock_col], errors="coerce"
     )
 
-    result["Reorder_Level"] = pd.to_numeric(
-        result[reorder_col],
-        errors="coerce"
-    )
+    # Use an explicit reorder/safety level if supplied.
+    if reorder_col:
+
+        result["Reorder_Level"] = pd.to_numeric(
+            result[reorder_col], errors="coerce"
+        )
+
+    else:
+
+        demand_col = find_column(
+            result, REQUIRED_COLUMNS
+        )
+
+        if demand_col:
+
+            result["Reorder_Level"] = pd.to_numeric(
+                result[demand_col], errors="coerce"
+            )
+
+        else:
+
+            return pd.DataFrame()
 
     result["Inventory_Risk"] = result.apply(
         lambda row:
-            "High" if pd.notna(row["Available_Stock"])
-            and pd.notna(row["Reorder_Level"])
-            and row["Available_Stock"] < row["Reorder_Level"]
+            "Data Missing"
+            if pd.isna(row["Available_Stock"])
+            or pd.isna(row["Reorder_Level"])
+            else "High"
+            if row["Available_Stock"] < row["Reorder_Level"]
             else "Normal",
         axis=1
     )
 
+    result["Inventory_Gap"] = (
+        result["Reorder_Level"] -
+        result["Available_Stock"]
+    ).clip(lower=0)
+
     return result
 
 
-# ================================================================
-# 3. MRP SHORTAGE AND MATERIAL COVERAGE
-# ================================================================
+# ============================================================
+# 3. MRP ANALYSIS
+# ============================================================
 
 def analyze_mrp(df):
 
@@ -646,28 +599,22 @@ def analyze_mrp(df):
     result = df.copy()
 
     required_col = find_column(
-        result,
-        ["Required_Qty", "Requirement_Qty",
-         "Demand_Qty", "Total_Requirement"]
+        result, REQUIRED_COLUMNS
     )
 
     available_col = find_column(
-        result,
-        ["Available_Qty", "Available_Stock",
-         "Stock_Qty", "Available"]
+        result, AVAILABLE_COLUMNS
     )
 
     if not required_col or not available_col:
         return pd.DataFrame()
 
     result["Required_Qty"] = pd.to_numeric(
-        result[required_col],
-        errors="coerce"
+        result[required_col], errors="coerce"
     )
 
     result["Available_Qty"] = pd.to_numeric(
-        result[available_col],
-        errors="coerce"
+        result[available_col], errors="coerce"
     )
 
     result["Shortage_Qty"] = (
@@ -675,11 +622,19 @@ def analyze_mrp(df):
         result["Available_Qty"]
     ).clip(lower=0)
 
+    result["Material_Coverage_Percent"] = (
+        result["Available_Qty"]
+        .div(result["Required_Qty"].replace(0, float("nan")))
+        * 100
+    )
+
     result["MRP_Status"] = result.apply(
         lambda row:
-            "Shortage"
-            if pd.notna(row["Shortage_Qty"])
-            and row["Shortage_Qty"] > 0
+            "Data Missing"
+            if pd.isna(row["Required_Qty"])
+            or pd.isna(row["Available_Qty"])
+            else "Shortage"
+            if row["Shortage_Qty"] > 0
             else "Covered",
         axis=1
     )
@@ -687,9 +642,9 @@ def analyze_mrp(df):
     return result
 
 
-# ================================================================
-# 4. PURCHASE ORDER DELIVERY RISK
-# ================================================================
+# ============================================================
+# 4. PURCHASE ORDER RISK
+# ============================================================
 
 def analyze_purchase(df):
 
@@ -700,84 +655,60 @@ def analyze_purchase(df):
 
     due_col = find_column(
         result,
-        ["Expected_Delivery_Date", "Due_Date",
-         "Required_Date", "Delivery_Date",
-         "Promised_Date"]
+        [
+            "Expected_Delivery_Date", "Due_Date",
+            "Required_Date", "Delivery_Date",
+            "Promised_Date", "Expected_Date"
+        ]
     )
 
     actual_col = find_column(
         result,
-        ["Actual_Delivery_Date", "Received_Date",
-         "Actual_Date"]
+        [
+            "Actual_Delivery_Date", "Received_Date",
+            "Actual_Date", "Goods_Receipt_Date"
+        ]
     )
 
-    status_col = find_column(
-        result,
-        ["Status", "Delivery_Status", "PO_Status"]
-    )
+    if not due_col:
+        return pd.DataFrame()
 
     today = pd.Timestamp(date.today())
 
-    if due_col:
+    result["Expected_Delivery_Date"] = pd.to_datetime(
+        result[due_col], errors="coerce"
+    )
 
-        result["Expected_Delivery_Date"] = pd.to_datetime(
-            result[due_col],
-            errors="coerce"
+    if actual_col:
+
+        result["Actual_Delivery_Date"] = pd.to_datetime(
+            result[actual_col], errors="coerce"
         )
-
-        if actual_col:
-
-            result["Actual_Delivery_Date"] = pd.to_datetime(
-                result[actual_col],
-                errors="coerce"
-            )
-
-            result["Delivery_Risk"] = result.apply(
-                lambda row:
-                    "Delayed"
-                    if pd.notna(row["Actual_Delivery_Date"])
-                    and pd.notna(row["Expected_Delivery_Date"])
-                    and row["Actual_Delivery_Date"] >
-                    row["Expected_Delivery_Date"]
-                    else (
-                        "Overdue"
-                        if pd.isna(row["Actual_Delivery_Date"])
-                        and pd.notna(row["Expected_Delivery_Date"])
-                        and row["Expected_Delivery_Date"] < today
-                        else "On Track"
-                    ),
-                axis=1
-            )
-
-        else:
-
-            result["Delivery_Risk"] = result[
-                "Expected_Delivery_Date"
-            ].apply(
-                lambda d:
-                    "Overdue"
-                    if pd.notna(d) and d < today
-                    else "On Track"
-                    if pd.notna(d)
-                    else "Date Missing"
-            )
-
-    elif status_col:
-
-        result["Delivery_Risk"] = result[
-            status_col
-        ].astype(str)
 
     else:
 
-        return pd.DataFrame()
+        result["Actual_Delivery_Date"] = pd.NaT
+
+    result["Delivery_Risk"] = result.apply(
+        lambda row:
+            "Date Missing"
+            if pd.isna(row["Expected_Delivery_Date"])
+            else "Delayed"
+            if pd.notna(row["Actual_Delivery_Date"])
+            and row["Actual_Delivery_Date"] > row["Expected_Delivery_Date"]
+            else "Overdue"
+            if pd.isna(row["Actual_Delivery_Date"])
+            and row["Expected_Delivery_Date"] < today
+            else "On Track",
+        axis=1
+    )
 
     return result
 
 
-# ================================================================
-# 5. ENGINEERING CHANGE IMPACT
-# ================================================================
+# ============================================================
+# 5. ECO IMPACT
+# ============================================================
 
 def analyze_eco(df):
 
@@ -800,39 +731,24 @@ def analyze_eco(df):
 
     if old_col and new_col:
 
-        result["Revision_Changed"] = (
-            result[old_col].astype(str) !=
-            result[new_col].astype(str)
-        )
-
-        result["ECO_Impact"] = result[
-            "Revision_Changed"
-        ].apply(
-            lambda x:
-                "Change Detected" if x
-                else "No Revision Change"
+        result["ECO_Impact"] = result.apply(
+            lambda row:
+                "Change Detected"
+                if str(row[old_col]) != str(row[new_col])
+                else "No Revision Change",
+            axis=1
         )
 
     else:
 
-        status_col = find_column(
-            result,
-            ["Status", "ECO_Status", "Change_Status"]
-        )
-
-        if status_col:
-            result["ECO_Impact"] = result[
-                status_col
-            ].astype(str)
-        else:
-            result["ECO_Impact"] = "Impact Not Classified"
+        result["ECO_Impact"] = "Review Required"
 
     return result
 
 
-# ================================================================
+# ============================================================
 # 6. SUPPLIER PERFORMANCE
-# ================================================================
+# ============================================================
 
 def analyze_supplier(df):
 
@@ -841,40 +757,43 @@ def analyze_supplier(df):
 
     result = df.copy()
 
-    ontime_col = find_column(
+    col = find_column(
         result,
-        ["On_Time_Delivery_Percentage",
-         "On_Time_Rate", "OTD_Percentage",
-         "Delivery_Performance", "On_Time_Percentage"]
+        [
+            "On_Time_Delivery_Percentage",
+            "On_Time_Rate",
+            "OTD_Percentage",
+            "Delivery_Performance",
+            "On_Time_Percentage",
+            "Delivery_Rate",
+            "OTD"
+        ]
     )
 
-    if ontime_col:
-
-        result["On_Time_Percentage"] = pd.to_numeric(
-            result[ontime_col],
-            errors="coerce"
-        )
-
-        result["Supplier_Risk"] = result[
-            "On_Time_Percentage"
-        ].apply(
-            lambda x:
-                "High" if pd.notna(x) and x < 70
-                else "Medium" if pd.notna(x) and x < 90
-                else "Low" if pd.notna(x)
-                else "Not Available"
-        )
-
-    else:
-
+    if not col:
         result["Supplier_Risk"] = "Performance Data Missing"
+        return result
+
+    result["On_Time_Percentage"] = pd.to_numeric(
+        result[col], errors="coerce"
+    )
+
+    result["Supplier_Risk"] = result[
+        "On_Time_Percentage"
+    ].apply(
+        lambda x:
+            "Data Missing" if pd.isna(x)
+            else "High" if x < 70
+            else "Medium" if x < 90
+            else "Low"
+    )
 
     return result
 
 
-# ================================================================
+# ============================================================
 # 7. PRODUCTION SCHEDULE RISK
-# ================================================================
+# ============================================================
 
 def analyze_production(df):
 
@@ -884,93 +803,119 @@ def analyze_production(df):
     result = df.copy()
 
     due_col = find_column(
-        result,
-        ["Planned_Completion_Date", "Due_Date",
-         "Required_Date", "Scheduled_Date",
-         "Production_Due_Date"]
+        result, DUE_COLUMNS
     )
 
     actual_col = find_column(
-        result,
-        ["Actual_Completion_Date", "Completed_Date",
-         "Actual_Date"]
+        result, ACTUAL_DATE_COLUMNS
     )
 
     status_col = find_column(
         result,
-        ["Status", "Production_Status",
-         "Order_Status"]
+        [
+            "Status", "Production_Status",
+            "Order_Status", "Work_Order_Status"
+        ]
     )
-
-    today = pd.Timestamp(date.today())
 
     if not due_col:
         return pd.DataFrame()
 
     result["Planned_Completion_Date"] = pd.to_datetime(
-        result[due_col],
-        errors="coerce"
+        result[due_col], errors="coerce"
     )
-
-    result["Production_Risk"] = "On Track"
-
-    if status_col:
-
-        completed = result[status_col].astype(str).str.lower().isin(
-            ["completed", "closed", "complete"]
-        )
-
-    else:
-
-        completed = pd.Series(
-            False,
-            index=result.index
-        )
 
     if actual_col:
 
         result["Actual_Completion_Date"] = pd.to_datetime(
-            result[actual_col],
-            errors="coerce"
+            result[actual_col], errors="coerce"
         )
 
-        delayed = (
-            result["Actual_Completion_Date"].notna()
-            & result["Planned_Completion_Date"].notna()
-            & (
-                result["Actual_Completion_Date"] >
-                result["Planned_Completion_Date"]
-            )
+    else:
+
+        result["Actual_Completion_Date"] = pd.NaT
+
+    if status_col:
+
+        completed = result[status_col].astype(str).str.lower().isin(
+            ["completed", "closed", "complete", "finished"]
         )
 
-        result.loc[delayed, "Production_Risk"] = "Delayed"
+    else:
+
+        completed = pd.Series(False, index=result.index)
+
+    today = pd.Timestamp(date.today())
+
+    result["Production_Risk"] = "On Track"
+
+    delayed = (
+        result["Actual_Completion_Date"].notna()
+        & result["Planned_Completion_Date"].notna()
+        & (
+            result["Actual_Completion_Date"]
+            > result["Planned_Completion_Date"]
+        )
+    )
 
     overdue = (
-        result["Planned_Completion_Date"].notna()
+        result["Actual_Completion_Date"].isna()
+        & result["Planned_Completion_Date"].notna()
         & (result["Planned_Completion_Date"] < today)
         & ~completed
     )
 
+    result.loc[delayed, "Production_Risk"] = "Delayed"
     result.loc[overdue, "Production_Risk"] = "Overdue"
-
     result.loc[completed, "Production_Risk"] = "Completed"
+
+    result.loc[
+        result["Planned_Completion_Date"].isna(),
+        "Production_Risk"
+    ] = "Date Missing"
 
     return result
 
 
-# ================================================================
-# CHART HELPERS
-# ================================================================
+# ============================================================
+# METRIC AND CHART HELPERS
+# ============================================================
 
-def show_status_chart(df, column, title):
+def metric(items):
+
+    cols = st.columns(len(items))
+
+    for col, (label, value) in zip(cols, items):
+        col.metric(label, value)
+
+
+def show_table(df, title):
+
+    st.subheader(title)
+
+    if df.empty:
+        st.warning(
+            "No records detected. Check the sheet name and column headings."
+        )
+    else:
+        st.dataframe(
+            df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+
+def show_chart(df, column, title):
 
     if df.empty or column not in df.columns:
-        st.info("No suitable data available for this chart.")
+        st.warning(
+            "Chart unavailable: matching data was not detected."
+        )
         return
 
     counts = (
         df[column]
-        .fillna("Unknown")
+        .fillna("Data Missing")
         .astype(str)
         .value_counts()
         .reset_index()
@@ -978,27 +923,30 @@ def show_status_chart(df, column, title):
 
     counts.columns = ["Status", "Count"]
 
+    color_map = {
+        "High": RED,
+        "Overdue": RED,
+        "Delayed": RED,
+        "Shortage": RED,
+        "Mismatch": RED,
+        "Medium": AMBER,
+        "Normal": GREEN,
+        "Low": GREEN,
+        "On Track": GREEN,
+        "Covered": GREEN,
+        "Matched": GREEN,
+        "Completed": BLUE,
+        "Data Missing": "#78909C"
+    }
+
     fig = px.bar(
         counts,
         x="Status",
         y="Count",
         color="Status",
+        text="Count",
         title=title,
-        color_discrete_map={
-            "High": RED,
-            "Overdue": RED,
-            "Delayed": RED,
-            "Shortage": RED,
-            "Mismatch": RED,
-            "Medium": AMBER,
-            "On Track": GREEN,
-            "Normal": GREEN,
-            "Low": GREEN,
-            "Covered": GREEN,
-            "Matched": GREEN,
-            "Completed": BLUE
-        },
-        text="Count"
+        color_discrete_map=color_map
     )
 
     fig.update_layout(
@@ -1013,39 +961,17 @@ def show_status_chart(df, column, title):
     )
 
 
-def show_table(df, title):
-
-    st.markdown(
-        f'<div class="section-heading">{title}</div>',
-        unsafe_allow_html=True
-    )
-
-    if df.empty:
-        st.warning("No matching data or required columns were found.")
-    else:
-        st.dataframe(
-            df,
-            use_container_width=True,
-            hide_index=True
-        )
-
-
-# ================================================================
-# DASHBOARD HEADER
-# ================================================================
+# ============================================================
+# HEADER AND NAVIGATION
+# ============================================================
 
 st.markdown("""
 <div class="dashboard-header">
-    <h1>📊 PLM–ERP INTELLIGENCE DASHBOARD</h1>
-    <p>Integrated Engineering, Material Planning and Operational Risk Monitoring</p>
-    <p><b>Developed by TEJESHWNI KALEKAR</b></p>
+<h1>📊 PLM–ERP INTELLIGENCE DASHBOARD</h1>
+<p>Engineering Change | Material Planning | Procurement | Production</p>
+<p><b>Developed by TEJESHWNI KALEKAR</b></p>
 </div>
 """, unsafe_allow_html=True)
-
-
-# ================================================================
-# SIDEBAR NAVIGATION
-# ================================================================
 
 page = st.sidebar.radio(
     "NAVIGATION",
@@ -1065,54 +991,42 @@ page = st.sidebar.radio(
 )
 
 
-# ================================================================
-# FILE UPLOAD
-# ================================================================
+# ============================================================
+# SESSION STATE
+# ============================================================
 
-if "plm_sheets" not in st.session_state:
-    st.session_state.plm_sheets = None
+for key in [
+    "plm_sheets", "erp_sheets",
+    "plm_bytes", "erp_bytes",
+    "plm_filename", "erp_filename"
+]:
 
-if "erp_sheets" not in st.session_state:
-    st.session_state.erp_sheets = None
+    if key not in st.session_state:
+        st.session_state[key] = None
 
-if "plm_bytes" not in st.session_state:
-    st.session_state.plm_bytes = None
 
-if "erp_bytes" not in st.session_state:
-    st.session_state.erp_bytes = None
-
-if "plm_filename" not in st.session_state:
-    st.session_state.plm_filename = ""
-
-if "erp_filename" not in st.session_state:
-    st.session_state.erp_filename = ""
-
+# ============================================================
+# UPLOAD PAGE
+# ============================================================
 
 if page == "Upload PLM & ERP Data":
 
     st.header("Upload PLM and ERP Workbooks")
 
-    st.write(
-        "Upload one PLM Excel workbook and one ERP Excel workbook. "
-        "Each workbook can contain multiple sheets."
-    )
+    c1, c2 = st.columns(2)
 
-    col1, col2 = st.columns(2)
-
-    with col1:
+    with c1:
 
         plm_file = st.file_uploader(
-            "Upload PLM Workbook",
-            type=["xlsx", "xls"],
-            key="plm_upload"
+            "Upload PLM Excel Workbook",
+            type=["xlsx", "xls"]
         )
 
-    with col2:
+    with c2:
 
         erp_file = st.file_uploader(
-            "Upload ERP Workbook",
-            type=["xlsx", "xls"],
-            key="erp_upload"
+            "Upload ERP Excel Workbook",
+            type=["xlsx", "xls"]
         )
 
     if st.button(
@@ -1123,78 +1037,72 @@ if page == "Upload PLM & ERP Data":
 
         if plm_file is None or erp_file is None:
 
-            st.error(
-                "Please upload both PLM and ERP workbooks."
-            )
+            st.error("Upload both workbooks.")
 
         else:
 
             try:
 
-                plm_bytes = plm_file.getvalue()
-                erp_bytes = erp_file.getvalue()
+                pb = plm_file.getvalue()
+                eb = erp_file.getvalue()
 
-                plm_sheets = read_workbook(plm_bytes)
-                erp_sheets = read_workbook(erp_bytes)
+                ps = read_workbook(pb)
+                es = read_workbook(eb)
 
-                st.session_state.plm_sheets = plm_sheets
-                st.session_state.erp_sheets = erp_sheets
-
-                st.session_state.plm_bytes = plm_bytes
-                st.session_state.erp_bytes = erp_bytes
-
+                st.session_state.plm_sheets = ps
+                st.session_state.erp_sheets = es
+                st.session_state.plm_bytes = pb
+                st.session_state.erp_bytes = eb
                 st.session_state.plm_filename = plm_file.name
                 st.session_state.erp_filename = erp_file.name
 
                 fingerprint = hashlib.sha256(
-                    plm_bytes + erp_bytes
+                    pb + eb
                 ).hexdigest()
 
-                data = prepare_data(
-                    plm_sheets,
-                    erp_sheets
-                )
+                data = prepare_data(ps, es)
 
-                bom = analyze_bom(data)
-                inventory = analyze_inventory(data["Inventory"])
-                mrp = analyze_mrp(data["MRP"])
-                purchase = analyze_purchase(data["Purchase Orders"])
-                eco = analyze_eco(data["ECO"])
-                supplier = analyze_supplier(data["Suppliers"])
-                production = analyze_production(data["Production"])
+                results = {
+                    "BOM": analyze_bom(data),
+                    "Inventory": analyze_inventory(data["Inventory"]),
+                    "MRP": analyze_mrp(data["MRP"]),
+                    "Purchase": analyze_purchase(data["Purchase"]),
+                    "ECO": analyze_eco(data["ECO"]),
+                    "Supplier": analyze_supplier(data["Supplier"]),
+                    "Production": analyze_production(data["Production"])
+                }
 
                 metrics_data = {
-                    "PLM_Sheets": len(plm_sheets),
-                    "ERP_Sheets": len(erp_sheets),
-                    "BOM_Mismatches": int(
-                        (bom["BOM_Status"] == "Mismatch").sum()
-                    ) if not bom.empty else 0,
-                    "Inventory_High_Risk": int(
-                        (inventory["Inventory_Risk"] == "High").sum()
-                    ) if not inventory.empty else 0,
-                    "MRP_Shortages": int(
-                        (mrp["MRP_Status"] == "Shortage").sum()
-                    ) if not mrp.empty else 0,
-                    "PO_Delays": int(
-                        purchase["Delivery_Risk"].isin(
-                            ["Delayed", "Overdue"]
-                        ).sum()
-                    ) if not purchase.empty else 0,
-                    "Production_Risks": int(
-                        production["Production_Risk"].isin(
-                            ["Delayed", "Overdue"]
-                        ).sum()
-                    ) if not production.empty else 0
+                    "BOM Mismatches": int(
+                        (results["BOM"].get(
+                            "BOM_Status", pd.Series(dtype=str)
+                        ) == "Mismatch").sum()
+                    ),
+                    "Inventory High Risk": int(
+                        (results["Inventory"].get(
+                            "Inventory_Risk", pd.Series(dtype=str)
+                        ) == "High").sum()
+                    ),
+                    "MRP Shortages": int(
+                        (results["MRP"].get(
+                            "MRP_Status", pd.Series(dtype=str)
+                        ) == "Shortage").sum()
+                    ),
+                    "PO Delivery Risks": int(
+                        results["Purchase"].get(
+                            "Delivery_Risk", pd.Series(dtype=str)
+                        ).isin(["Delayed", "Overdue"]).sum()
+                    ),
+                    "Production Risks": int(
+                        results["Production"].get(
+                            "Production_Risk", pd.Series(dtype=str)
+                        ).isin(["Delayed", "Overdue"]).sum()
+                    )
                 }
 
                 tables_data = {
-                    "BOM": bom.to_dict("records"),
-                    "Inventory": inventory.to_dict("records"),
-                    "MRP": mrp.to_dict("records"),
-                    "Purchase": purchase.to_dict("records"),
-                    "ECO": eco.to_dict("records"),
-                    "Supplier": supplier.to_dict("records"),
-                    "Production": production.to_dict("records")
+                    key: value.to_dict("records")
+                    for key, value in results.items()
                 }
 
                 report_id = save_report(
@@ -1203,31 +1111,44 @@ if page == "Upload PLM & ERP Data":
                     fingerprint,
                     metrics_data,
                     tables_data,
-                    plm_bytes,
-                    erp_bytes
+                    pb,
+                    eb
                 )
 
                 st.success(
-                    f"Data processed successfully. Report ID: {report_id}"
+                    f"Workbooks processed successfully. Report: {report_id}"
                 )
 
-                st.info(
-                    "Open Executive Dashboard from the sidebar "
-                    "to view all seven analysis areas."
-                )
+                st.subheader("Detected Workbook Sheets")
+
+                st.write("PLM sheets:", list(ps.keys()))
+                st.write("ERP sheets:", list(es.keys()))
+
+                st.subheader("Data Recognition Check")
+
+                for key, df in data.items():
+
+                    if df.empty:
+                        st.error(f"{key}: Sheet not detected.")
+                    else:
+                        st.success(
+                            f"{key}: {len(df)} records detected."
+                        )
+                        st.caption(
+                            "Columns: " + ", ".join(map(str, df.columns))
+                        )
 
             except Exception as e:
 
-                st.error(
-                    f"Unable to process workbooks: {e}"
-                )
+                st.error(f"Processing error: {e}")
 
 
-# ================================================================
-# LOAD CURRENT SESSION DATA
-# ================================================================
+# ============================================================
+# LOAD DATA FROM CURRENT SESSION
+# ============================================================
 
 data = None
+
 bom = pd.DataFrame()
 inventory = pd.DataFrame()
 mrp = pd.DataFrame()
@@ -1249,15 +1170,15 @@ if (
     bom = analyze_bom(data)
     inventory = analyze_inventory(data["Inventory"])
     mrp = analyze_mrp(data["MRP"])
-    purchase = analyze_purchase(data["Purchase Orders"])
+    purchase = analyze_purchase(data["Purchase"])
     eco = analyze_eco(data["ECO"])
-    supplier = analyze_supplier(data["Suppliers"])
+    supplier = analyze_supplier(data["Supplier"])
     production = analyze_production(data["Production"])
 
 
-# ================================================================
-# EXECUTIVE DASHBOARD - ALL SEVEN VISUALS
-# ================================================================
+# ============================================================
+# EXECUTIVE DASHBOARD
+# ============================================================
 
 if page == "Executive Dashboard":
 
@@ -1266,11 +1187,7 @@ if page == "Executive Dashboard":
     if data is None:
 
         st.warning(
-            "Please upload and process your PLM and ERP workbooks first."
-        )
-
-        st.info(
-            "Go to Upload PLM & ERP Data in the sidebar."
+            "Upload and process PLM and ERP workbooks first."
         )
 
     else:
@@ -1280,14 +1197,12 @@ if page == "Executive Dashboard":
             f"ERP: {st.session_state.erp_filename}"
         )
 
-        st.subheader("Operational KPI Summary")
-
         metric([
             ("BOM Mismatches",
              int((bom["BOM_Status"] == "Mismatch").sum())
              if not bom.empty else 0),
 
-            ("Inventory High Risks",
+            ("Inventory High Risk",
              int((inventory["Inventory_Risk"] == "High").sum())
              if not inventory.empty else 0),
 
@@ -1295,7 +1210,7 @@ if page == "Executive Dashboard":
              int((mrp["MRP_Status"] == "Shortage").sum())
              if not mrp.empty else 0),
 
-            ("PO Delivery Risks",
+            ("PO Delays",
              int(purchase["Delivery_Risk"].isin(
                  ["Delayed", "Overdue"]
              ).sum()) if not purchase.empty else 0)
@@ -1309,180 +1224,91 @@ if page == "Executive Dashboard":
 
         st.divider()
 
-        st.subheader("Seven Integrated Intelligence Modules")
+        st.subheader("Seven Intelligence Visualisations")
 
         c1, c2 = st.columns(2)
 
         with c1:
-            show_status_chart(
-                bom,
-                "BOM_Status",
-                "1. EBOM–MBOM Matching"
-            )
+            show_chart(bom, "BOM_Status", "1. EBOM–MBOM Matching")
 
         with c2:
-            show_status_chart(
-                inventory,
-                "Inventory_Risk",
-                "2. Inventory Risk"
+            show_chart(
+                inventory, "Inventory_Risk", "2. Inventory Risk"
             )
 
         c3, c4 = st.columns(2)
 
         with c3:
-            show_status_chart(
-                mrp,
-                "MRP_Status",
-                "3. MRP Shortage and Coverage"
-            )
+            show_chart(mrp, "MRP_Status", "3. MRP Shortages")
 
         with c4:
-            show_status_chart(
-                purchase,
-                "Delivery_Risk",
-                "4. Purchase Order Delivery Risk"
+            show_chart(
+                purchase, "Delivery_Risk", "4. Purchase Delivery Risk"
             )
 
         c5, c6 = st.columns(2)
 
         with c5:
-            show_status_chart(
-                eco,
-                "ECO_Impact",
-                "5. Engineering Change Impact"
-            )
+            show_chart(eco, "ECO_Impact", "5. ECO Impact")
 
         with c6:
-            show_status_chart(
-                supplier,
-                "Supplier_Risk",
-                "6. Supplier Performance"
+            show_chart(
+                supplier, "Supplier_Risk", "6. Supplier Performance"
             )
 
-        show_status_chart(
+        show_chart(
             production,
             "Production_Risk",
             "7. Production Schedule Risk"
         )
 
         st.divider()
+        st.subheader("Detailed Priority Tables")
 
-        st.subheader("Priority Alerts")
+        with st.expander("Inventory Details"):
+            show_table(inventory, "Inventory")
 
-        alerts = []
+        with st.expander("MRP Details"):
+            show_table(mrp, "MRP")
 
-        if not bom.empty:
-            count = int(
-                (bom["BOM_Status"] == "Mismatch").sum()
-            )
-            if count:
-                alerts.append(
-                    f"🔴 {count} EBOM–MBOM quantity mismatches detected."
-                )
-
-        if not inventory.empty:
-            count = int(
-                (inventory["Inventory_Risk"] == "High").sum()
-            )
-            if count:
-                alerts.append(
-                    f"🔴 {count} inventory records are below reorder level."
-                )
-
-        if not mrp.empty:
-            count = int(
-                (mrp["MRP_Status"] == "Shortage").sum()
-            )
-            if count:
-                alerts.append(
-                    f"🔴 {count} MRP records have material shortages."
-                )
-
-        if not purchase.empty:
-            count = int(
-                purchase["Delivery_Risk"].isin(
-                    ["Delayed", "Overdue"]
-                ).sum()
-            )
-            if count:
-                alerts.append(
-                    f"🟠 {count} purchase orders are delayed or overdue."
-                )
-
-        if not production.empty:
-            count = int(
-                production["Production_Risk"].isin(
-                    ["Delayed", "Overdue"]
-                ).sum()
-            )
-            if count:
-                alerts.append(
-                    f"🔴 {count} production orders are delayed or overdue."
-                )
-
-        if alerts:
-
-            for alert in alerts:
-                st.warning(alert)
-
-        else:
-
-            st.success(
-                "No priority alerts identified in the available data."
-            )
+        with st.expander("Production Details"):
+            show_table(production, "Production")
 
 
-# ================================================================
+# ============================================================
 # INDIVIDUAL ANALYSIS PAGES
-# ================================================================
+# ============================================================
 
-elif page == "BOM Comparison":
-
-    st.header("1. EBOM–MBOM Matching")
-
-    if data is None:
-        st.warning("Upload and process your workbooks first.")
-    else:
-        show_table(bom, "BOM Quantity Comparison")
-
-        if not bom.empty:
-            show_status_chart(
-                bom,
-                "BOM_Status",
-                "BOM Matching Status"
-            )
-
-
-elif page == "Inventory Risk":
-
-    st.header("2. Inventory Risk Analysis")
+elif page in [
+    "BOM Comparison", "Inventory Risk", "MRP Analysis",
+    "Purchase Order Risk", "ECO Impact",
+    "Supplier Performance", "Production Risk"
+]:
 
     if data is None:
-        st.warning("Upload and process your workbooks first.")
-    else:
-        show_table(inventory, "Inventory Details")
 
-        if not inventory.empty:
-            show_status_chart(
-                inventory,
-                "Inventory_Risk",
-                "Inventory Risk Distribution"
-            )
+        st.warning("Upload and process workbooks first.")
 
+    elif page == "BOM Comparison":
 
-elif page == "MRP Analysis":
+        show_table(bom, "EBOM–MBOM Comparison")
+        show_chart(bom, "BOM_Status", "BOM Status")
 
-    st.header("3. Material Requirements Planning")
+    elif page == "Inventory Risk":
 
-    if data is None:
-        st.warning("Upload and process your workbooks first.")
-    else:
-        show_table(mrp, "MRP Material Shortage Analysis")
+        show_table(inventory, "Inventory Risk Details")
+        show_chart(
+            inventory, "Inventory_Risk", "Inventory Risk"
+        )
+
+    elif page == "MRP Analysis":
+
+        show_table(mrp, "MRP Material Requirements")
 
         if not mrp.empty:
 
             metric([
-                ("Total Shortage Quantity",
+                ("Total Shortage",
                  round(mrp["Shortage_Qty"].sum(), 2)),
                 ("Shortage Records",
                  int((mrp["MRP_Status"] == "Shortage").sum())),
@@ -1490,124 +1316,71 @@ elif page == "MRP Analysis":
                  int((mrp["MRP_Status"] == "Covered").sum()))
             ])
 
-            show_status_chart(
-                mrp,
-                "MRP_Status",
-                "MRP Coverage Status"
-            )
+            show_chart(mrp, "MRP_Status", "MRP Status")
 
+    elif page == "Purchase Order Risk":
 
-elif page == "Purchase Order Risk":
+        show_table(purchase, "Purchase Orders")
+        show_chart(
+            purchase, "Delivery_Risk", "Delivery Risk"
+        )
 
-    st.header("4. Procurement and Delivery Risk")
+    elif page == "ECO Impact":
 
-    if data is None:
-        st.warning("Upload and process your workbooks first.")
-    else:
-        show_table(purchase, "Purchase Order Delivery Details")
-
-        if not purchase.empty:
-            show_status_chart(
-                purchase,
-                "Delivery_Risk",
-                "Purchase Order Delivery Risk"
-            )
-
-
-elif page == "ECO Impact":
-
-    st.header("5. Engineering Change Impact")
-
-    if data is None:
-        st.warning("Upload and process your workbooks first.")
-    else:
         show_table(eco, "Engineering Change Records")
+        show_chart(eco, "ECO_Impact", "ECO Impact")
 
-        if not eco.empty:
-            show_status_chart(
-                eco,
-                "ECO_Impact",
-                "Engineering Change Impact"
-            )
+    elif page == "Supplier Performance":
 
+        show_table(supplier, "Supplier Records")
+        show_chart(
+            supplier, "Supplier_Risk", "Supplier Risk"
+        )
 
-elif page == "Supplier Performance":
+    elif page == "Production Risk":
 
-    st.header("6. Supplier Performance Analysis")
-
-    if data is None:
-        st.warning("Upload and process your workbooks first.")
-    else:
-        show_table(supplier, "Supplier Performance Records")
-
-        if not supplier.empty:
-            show_status_chart(
-                supplier,
-                "Supplier_Risk",
-                "Supplier Performance Risk"
-            )
+        show_table(production, "Production Schedule")
+        show_chart(
+            production, "Production_Risk", "Production Risk"
+        )
 
 
-elif page == "Production Risk":
-
-    st.header("7. Production Schedule Risk")
-
-    if data is None:
-        st.warning("Upload and process your workbooks first.")
-    else:
-        show_table(production, "Production Order Schedule")
-
-        if not production.empty:
-            show_status_chart(
-                production,
-                "Production_Risk",
-                "Production Schedule Risk"
-            )
-
-
-# ================================================================
+# ============================================================
 # DATA EXPLORER
-# ================================================================
+# ============================================================
 
 elif page == "Data Explorer":
 
-    st.header("PLM and ERP Data Explorer")
+    st.header("Data Explorer")
 
     if data is None:
 
-        st.warning("Upload and process your workbooks first.")
+        st.warning("Upload workbooks first.")
 
     else:
 
         source = st.selectbox(
-            "Select data category",
+            "Select data sheet",
             list(data.keys())
         )
 
-        selected_df = data[source]
+        df = data[source]
 
-        show_table(
-            selected_df,
-            f"{source} Data"
-        )
+        show_table(df, source)
 
-        if not selected_df.empty:
-
-            csv_data = selected_df.to_csv(
-                index=False
-            ).encode("utf-8")
+        if not df.empty:
 
             st.download_button(
-                "Download Selected Data as CSV",
-                data=csv_data,
-                file_name=f"{source}_data.csv",
+                "Download CSV",
+                data=df.to_csv(index=False).encode("utf-8"),
+                file_name=f"{source}.csv",
                 mime="text/csv"
             )
 
 
-# ================================================================
+# ============================================================
 # SAVED REPORTS AND HISTORY
-# ================================================================
+# ============================================================
 
 elif page == "Saved Reports & History":
 
@@ -1619,154 +1392,103 @@ elif page == "Saved Reports & History":
 
         if not reports:
 
-            st.info(
-                "No saved reports are available yet. "
-                "Upload and process your workbooks first."
-            )
+            st.info("No saved reports available.")
 
         else:
 
             report_df = pd.DataFrame(
                 reports,
                 columns=[
-                    "Report ID",
-                    "Created At",
-                    "PLM Workbook",
-                    "ERP Workbook",
-                    "Fingerprint"
+                    "Report ID", "Created At",
+                    "PLM Workbook", "ERP Workbook"
                 ]
             )
 
             st.dataframe(
-                report_df.drop(columns=["Fingerprint"]),
+                report_df,
                 use_container_width=True,
                 hide_index=True
             )
 
-            report_ids = [
-                row[0]
-                for row in reports
-            ]
-
             selected_id = st.selectbox(
-                "Select a report",
-                report_ids
+                "Select report",
+                [r[0] for r in reports]
             )
 
-            selected_report = load_report(
-                selected_id
-            )
+            row = load_report(selected_id)
 
-            if selected_report:
+            if row:
 
-                st.subheader(
-                    f"Report Details: {selected_id}"
-                )
-
-                st.write(
-                    f"Created: {selected_report[1]}"
-                )
-
-                st.write(
-                    f"PLM file: {selected_report[2]}"
-                )
-
-                st.write(
-                    f"ERP file: {selected_report[3]}"
-                )
+                st.write("Created:", row[1])
+                st.write("PLM file:", row[2])
+                st.write("ERP file:", row[3])
 
                 try:
 
-                    metrics_data = json.loads(
-                        selected_report[4] or "{}"
-                    )
+                    saved_metrics = json.loads(row[4] or "{}")
+                    saved_tables = json.loads(row[5] or "{}")
 
-                    tables_data = json.loads(
-                        selected_report[5] or "{}"
-                    )
+                    st.subheader("Saved KPIs")
 
-                    st.subheader("Saved KPI Summary")
+                    metric(list(saved_metrics.items()))
 
-                    metric([
-                        (key.replace("_", " "), value)
-                        for key, value in metrics_data.items()
-                    ])
+                    st.subheader("Saved Tables")
 
-                    st.subheader("Saved Analysis Tables")
+                    for name, records in saved_tables.items():
 
-                    for table_name, records in tables_data.items():
+                        with st.expander(name):
 
-                        if records:
-
-                            with st.expander(table_name):
-
-                                st.dataframe(
-                                    pd.DataFrame(records),
-                                    use_container_width=True,
-                                    hide_index=True
-                                )
+                            st.dataframe(
+                                pd.DataFrame(records),
+                                use_container_width=True
+                            )
 
                 except Exception as e:
 
-                    st.error(
-                        f"Unable to read saved report details: {e}"
-                    )
+                    st.error(f"Could not read report: {e}")
 
-                download_col1, download_col2 = st.columns(2)
+                c1, c2 = st.columns(2)
 
-                with download_col1:
+                with c1:
 
-                    if selected_report[6]:
+                    if row[6]:
 
                         st.download_button(
                             "Download PLM Workbook",
-                            data=selected_report[6],
-                            file_name=selected_report[2],
-                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                            data=row[6],
+                            file_name=row[2]
                         )
 
-                with download_col2:
+                with c2:
 
-                    if selected_report[7]:
+                    if row[7]:
 
                         st.download_button(
                             "Download ERP Workbook",
-                            data=selected_report[7],
-                            file_name=selected_report[3],
-                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                            data=row[7],
+                            file_name=row[3]
                         )
 
-                st.divider()
+                if st.checkbox("Confirm report deletion"):
 
-                confirm_delete = st.checkbox(
-                    "I confirm that I want to delete this saved report."
-                )
+                    if st.button("Delete Report"):
 
-                if st.button(
-                    "Delete Selected Report",
-                    disabled=not confirm_delete
-                ):
-
-                    delete_report(selected_id)
-
-                    st.success("Report deleted.")
-
-                    st.rerun()
+                        delete_report(selected_id)
+                        st.success("Report deleted.")
+                        st.rerun()
 
     except Exception as e:
 
-        st.error(
-            f"Report history error: {e}"
-        )
+        st.error(f"Report history error: {e}")
 
 
-# ================================================================
+# ============================================================
 # FOOTER
-# ================================================================
+# ============================================================
 
 st.markdown("""
 <div class="footer">
-    PLM–ERP Intelligence Dashboard |
-    Developed by TEJESHWNI KALEKAR
+PLM–ERP Intelligence Dashboard |
+Developed by TEJESHWNI KALEKAR
 </div>
 """, unsafe_allow_html=True)
