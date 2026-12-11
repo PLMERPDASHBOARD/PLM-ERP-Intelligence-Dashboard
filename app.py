@@ -1,6 +1,7 @@
 # ============================================================
 # PLM-ERP INTELLIGENCE DASHBOARD
 # Developed by TEJESHWNI KALEKAR
+# Updated dashboard deployment
 # ============================================================
 
 import streamlit as st
