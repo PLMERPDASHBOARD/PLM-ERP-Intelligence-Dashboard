@@ -1,96 +1,93 @@
-# ============================================================
-# PLM-ERP INTELLIGENCE DASHBOARD
-# Developed by TEJESHWNI KALEKAR
-# Updated dashboard deployment
-# ============================================================
 
-import streamlit as st
-import pandas as pd
-import plotly.express as px
-import sqlite3
-import hashlib
-import json
-import io
-import os
-import re
-from datetime import datetime, date
+        # Expandable detailed source tables
+        st.divider(); st.subheader("Detailed Analysis Records")
+        with st.expander("BOM Comparison"): show_table(bom, "EBOM–MBOM")
+        with st.expander("Inventory Details"): show_table(inventory, "Inventory")
+        with st.expander("MRP Details"): show_table(mrp, "MRP")
+        with st.expander("Purchase Order Details"): show_table(purchase, "Purchase Orders")
+        with st.expander("ECO Impact Details"): show_table(eco, "ECO Impact")
+        with st.expander("Supplier Details"): show_table(supplier, "Supplier Performance")
+        with st.expander("Production Details"): show_table(production, "Production")
 
 # ============================================================
-# PAGE CONFIGURATION
+# INDIVIDUAL ANALYSIS PAGES
 # ============================================================
-st.set_page_config(page_title="PLM-ERP Intelligence Dashboard", page_icon="📊", layout="wide")
-RED = "#B71C1C"
-AMBER = "#F9A825"
-GREEN = "#1B5E20"
-BLUE = "#1565C0"
-DARK = "#263238"
-DB_PATH = os.environ.get("DB_PATH", "plm_erp_reports.db")
-PRODUCT_ID = "GBX-001"
-
-st.markdown("""
-<style>
-.stApp {background:linear-gradient(180deg,#F4F7FB 0%,#EEF3F8 100%);}
-.block-container {padding-top:1.3rem;padding-bottom:2rem;max-width:1500px;}
-.dashboard-header {background:linear-gradient(110deg,#142B4A 0%,#174E73 55%,#087E8B 100%);padding:28px 32px;border-radius:18px;color:white;margin-bottom:22px;box-shadow:0 8px 24px rgba(20,43,74,.16);}
-.dashboard-header h1 {color:white;font-size:2rem;letter-spacing:.4px;margin-bottom:6px;}
-.dashboard-header p {color:#E8F3FA;margin:3px 0;}
-div[data-testid="stMetric"] {background:white;border:1px solid #DCE5EF;border-left:5px solid #1565C0;padding:15px 16px;border-radius:13px;box-shadow:0 3px 12px rgba(27,55,85,.06);}
-[data-testid="stVerticalBlockBorderWrapper"] {border-radius:14px;}
-section[data-testid="stSidebar"] {background:#EAF0F6;}
-.footer {text-align:center;color:#607D8B;padding:24px 10px;font-size:12px;}
-.status-pill {display:inline-block;padding:5px 10px;border-radius:20px;font-weight:700;font-size:12px;margin:2px;}
-</style>
-""", unsafe_allow_html=True)
+elif page in ["BOM Comparison", "Inventory Risk", "MRP Analysis", "Purchase Order Risk", "ECO Impact", "Supplier Performance", "Production Risk"]:
+    if data is None:
+        st.warning("Upload and process workbooks first.")
+    elif page == "BOM Comparison":
+        show_table(bom, "EBOM–MBOM Comparison"); show_chart(bom, "BOM_Status", "BOM Status")
+    elif page == "Inventory Risk":
+        show_table(inventory, "Inventory Risk Details"); show_chart(inventory, "Inventory_Risk", "Inventory Stock Position")
+        if not inventory.empty:
+            st.caption("The supplied ERPNext inventory export has no reorder-level or safety-stock column. The dashboard therefore flags non-positive projected stock as stockout risk instead of inventing a reorder threshold.")
+    elif page == "MRP Analysis":
+        show_table(mrp, "MRP Material Requirements")
+        if not mrp.empty:
+            metric([("Total Shortage Qty", round(mrp["Shortage_Qty"].sum(), 2)), ("Shortage Records", int(mrp["MRP_Status"].isin(["Shortage", "Critical Shortage"]).sum())), ("Covered Records", int((mrp["MRP_Status"] == "Covered").sum()))])
+            show_chart(mrp, "MRP_Status", "MRP Status")
+    elif page == "Purchase Order Risk":
+        show_table(purchase, "Purchase Orders"); show_chart(purchase, "Delivery_Risk", "Delivery Risk")
+    elif page == "ECO Impact":
+        show_table(eco, "Engineering Change Impact"); show_chart(eco, "ECO_Impact", "ECO Impact")
+    elif page == "Supplier Performance":
+        show_table(supplier, "Supplier Performance Records"); show_chart(supplier, "Supplier_Risk", "Supplier Risk")
+    elif page == "Production Risk":
+        show_table(production, "Production Schedule Risk"); show_chart(production, "Production_Risk", "Production Risk")
 
 # ============================================================
-# DATABASE / SAVED REPORTS
+# DATA EXPLORER
 # ============================================================
-def get_connection():
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-    conn.execute("""CREATE TABLE IF NOT EXISTS reports (
-        report_id TEXT PRIMARY KEY, created_at TEXT, plm_filename TEXT,
-        erp_filename TEXT, fingerprint TEXT, metrics_json TEXT,
-        tables_json TEXT, plm_file BLOB, erp_file BLOB)""")
-    existing = {r[1] for r in conn.execute("PRAGMA table_info(reports)").fetchall()}
-    required = {"report_id":"TEXT", "created_at":"TEXT", "plm_filename":"TEXT",
-                "erp_filename":"TEXT", "fingerprint":"TEXT", "metrics_json":"TEXT",
-                "tables_json":"TEXT", "plm_file":"BLOB", "erp_file":"BLOB"}
-    for name, dtype in required.items():
-        if name not in existing:
-            conn.execute(f"ALTER TABLE reports ADD COLUMN {name} {dtype}")
-    if "metrics" in existing:
-        conn.execute("UPDATE reports SET metrics_json=metrics WHERE metrics_json IS NULL")
-    conn.commit()
-    return conn
-
-
-def save_report(plm_name, erp_name, fingerprint, metrics, tables, plm_bytes, erp_bytes):
-    conn = get_connection()
-    report_id = "RPT-" + fingerprint[:12]
-    values = (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), plm_name, erp_name,
-              json.dumps(metrics, default=str), json.dumps(tables, default=str), plm_bytes, erp_bytes)
-    exists = conn.execute("SELECT report_id FROM reports WHERE fingerprint=?", (fingerprint,)).fetchone()
-    if exists:
-        conn.execute("""UPDATE reports SET created_at=?,plm_filename=?,erp_filename=?,
-            metrics_json=?,tables_json=?,plm_file=?,erp_file=? WHERE fingerprint=?""", values + (fingerprint,))
+elif page == "Data Explorer":
+    st.header("Data Explorer")
+    if data is None:
+        st.warning("Upload workbooks first.")
     else:
-        conn.execute("""INSERT INTO reports (report_id,created_at,plm_filename,erp_filename,
-            fingerprint,metrics_json,tables_json,plm_file,erp_file) VALUES (?,?,?,?,?,?,?,?,?)""",
-            (report_id, values[0], values[1], values[2], fingerprint, values[3], values[4], values[5], values[6]))
-    conn.commit(); conn.close()
-    return report_id
+        source = st.selectbox("Select mapped data sheet", list(data.keys()))
+        df = data[source]
+        show_table(df, source)
+        if not df.empty:
+            st.download_button("Download CSV", data=df.to_csv(index=False).encode("utf-8"), file_name=f"{source}.csv", mime="text/csv")
 
+# ============================================================
+# SAVED REPORTS & HISTORY
+# ============================================================
+elif page == "Saved Reports & History":
+    st.header("Saved Reports & History")
+    try:
+        reports = get_reports()
+        if not reports:
+            st.info("No saved reports available.")
+        else:
+            report_df = pd.DataFrame(reports, columns=["Report ID", "Created At", "PLM Workbook", "ERP Workbook"])
+            st.dataframe(report_df, width="stretch", hide_index=True)
+            selected_id = st.selectbox("Select report", [r[0] for r in reports])
+            row = load_report(selected_id)
+            if row:
+                st.write("Created:", row[1]); st.write("PLM file:", row[2]); st.write("ERP file:", row[3])
+                try:
+                    saved_metrics = json.loads(row[4] or "{}")
+                    saved_tables = json.loads(row[5] or "{}")
+                    st.subheader("Saved KPIs"); metric(list(saved_metrics.items()))
+                    st.subheader("Saved Tables")
+                    for name, records in saved_tables.items():
+                        with st.expander(name): st.dataframe(pd.DataFrame(records), width="stretch")
+                except Exception as exc:
+                    st.error(f"Could not read report: {exc}")
+                c1, c2 = st.columns(2)
+                with c1:
+                    if row[6]: st.download_button("Download PLM Workbook", data=row[6], file_name=row[2])
+                with c2:
+                    if row[7]: st.download_button("Download ERP Workbook", data=row[7], file_name=row[3])
+                if st.checkbox("Confirm report deletion"):
+                    if st.button("Delete Report"):
+                        delete_report(selected_id); st.success("Report deleted."); st.rerun()
+    except Exception as exc:
+        st.error(f"Report history error: {exc}")
 
-def get_reports():
-    conn = get_connection()
-    rows = conn.execute("SELECT report_id,created_at,plm_filename,erp_filename FROM reports ORDER BY created_at DESC").fetchall()
-    conn.close()
-    return rows
-
-
-def load_report(report_id):
-    conn = get_connection()
-    row = conn.execute("SELECT report_id,created_at,plm_filename,erp_filename,metrics_json,tables_json,plm_file,erp_file FROM reports WHERE report_id=?", (report_id,)).fetchone()
-    conn.close()
-    return row
-
+# ============================================================
+# FOOTER
+# ============================================================
+st.markdown("""
+<div class="footer">PLM–ERP Intelligence Dashboard | Developed by TEJESHWNI KALEKAR</div>
+""", unsafe_allow_html=True)
