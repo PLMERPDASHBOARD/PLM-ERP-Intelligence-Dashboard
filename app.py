@@ -387,7 +387,7 @@ def show_table(df, title):
     if df is None or df.empty:
         st.warning("No records detected for this analysis. Check the source sheet and required columns.")
     else:
-        styled = df.style.applymap(_cell_status_style)
+        styled = df.style.map(_cell_status_style)
         st.dataframe(styled, width="stretch", hide_index=True)
 
 
@@ -636,7 +636,7 @@ if page == "Executive Dashboard":
             if priority_view.empty:
                 st.success("No critical, high or medium priority actions are currently flagged.")
             else:
-                st.dataframe(priority_view.style.applymap(_cell_status_style), width="stretch", hide_index=True)
+                st.dataframe(priority_view.style.map(_cell_status_style), width="stretch", hide_index=True)
                 st.caption("Priority is assigned from the status fields available in the uploaded workbooks. Missing values are not treated as healthy.")
 
         # Expandable detailed source tables
