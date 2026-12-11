@@ -1,3 +1,67 @@
+            try:
+                pb, eb = plm_file.getvalue(), erp_file.getvalue()
+                ps, es = read_workbook(pb), read_workbook(eb)
+                st.session_state.plm_sheets, st.session_state.erp_sheets = ps, es
+                st.session_state.plm_bytes, st.session_state.erp_bytes = pb, eb
+                st.session_state.plm_filename, st.session_state.erp_filename = plm_file.name, erp_file.name
+                data_map = prepare_data(ps, es)
+                results = build_results(data_map, es)
+                fingerprint = hashlib.sha256(pb + eb).hexdigest()
+                metrics_data = {
+                    "BOM Mismatches": int((results["BOM"].get("BOM_Status", pd.Series(dtype=str)) == "Mismatch").sum()),
+                    "Inventory Stockout Risk": int((results["Inventory"].get("Inventory_Risk", pd.Series(dtype=str)) == "Stockout Risk").sum()),
+                    "MRP Shortages": int(results["MRP"].get("MRP_Status", pd.Series(dtype=str)).isin(["Shortage", "Critical Shortage"]).sum()),
+                    "PO Delivery Risks": int(results["Purchase"].get("Delivery_Risk", pd.Series(dtype=str)).isin(["Delayed", "Critical Delay", "Overdue"]).sum()),
+                    "Production Risks": int(results["Production"].get("Production_Risk", pd.Series(dtype=str)).isin(["Delayed", "Material Shortage"]).sum())
+                }
+                tables_data = {k: v.to_dict("records") for k, v in results.items()}
+                report_id = save_report(plm_file.name, erp_file.name, fingerprint, metrics_data, tables_data, pb, eb)
+                st.success(f"Workbooks processed successfully. Report: {report_id}")
+                st.subheader("Detected Workbook Sheets")
+                st.write("PLM sheets:", list(ps.keys()))
+                st.write("ERP sheets:", list(es.keys()))
+                st.subheader("Data Recognition Check")
+                for key, df in data_map.items():
+                    if df.empty:
+                        st.error(f"{key}: required sheet was not detected.")
+                    else:
+                        st.success(f"{key}: {len(df):,} source records detected.")
+                        st.caption("Columns: " + ", ".join(map(str, df.columns)))
+                st.subheader("Analysis Output Check")
+                for key, df in results.items():
+                    st.write(f"{key}: {len(df):,} analysed rows" if not df.empty else f"{key}: analysis could not be generated; check required columns")
+            except Exception as exc:
+                st.error(f"Processing error: {exc}")
+
+# ============================================================
+# LOAD CURRENT DATA
+# ============================================================
+data = None
+results = {k: pd.DataFrame() for k in ["BOM", "Inventory", "MRP", "Purchase", "ECO", "Supplier", "Production"]}
+if st.session_state.plm_sheets is not None and st.session_state.erp_sheets is not None:
+    data = prepare_data(st.session_state.plm_sheets, st.session_state.erp_sheets)
+    results = build_results(data, st.session_state.erp_sheets)
+bom, inventory, mrp = results["BOM"], results["Inventory"], results["MRP"]
+purchase, eco, supplier, production = results["Purchase"], results["ECO"], results["Supplier"], results["Production"]
+
+# ============================================================
+# EXECUTIVE DASHBOARD
+# ============================================================
+if page == "Executive Dashboard":
+    st.header("Executive Dashboard")
+    if data is None:
+        st.warning("Upload and process the PLM and ERP workbooks first.")
+        st.info("Go to **Upload PLM & ERP Data** in the navigation menu. The dashboard uses two workbook uploads only.")
+    else:
+        st.caption(f"PLM: {st.session_state.plm_filename} | ERP: {st.session_state.erp_filename}")
+        metric([
+            ("BOM Mismatches", int((bom["BOM_Status"] == "Mismatch").sum()) if not bom.empty else "No data"),
+            ("Inventory Stockout Risk", int((inventory["Inventory_Risk"] == "Stockout Risk").sum()) if not inventory.empty else "No data"),
+            ("MRP Shortages", int(mrp["MRP_Status"].isin(["Shortage", "Critical Shortage"]).sum()) if not mrp.empty else "No data"),
+            ("PO Delivery Risks", int(purchase["Delivery_Risk"].isin(["Delayed", "Critical Delay", "Overdue"]).sum()) if not purchase.empty else "No data")
+        ])
+        metric([
+            ("ECO Records", len(eco) if not eco.empty else "No data"),
             ("Supplier Records", len(supplier) if not supplier.empty else "No data"),
             ("Production Records", len(production) if not production.empty else "No data")
         ])
