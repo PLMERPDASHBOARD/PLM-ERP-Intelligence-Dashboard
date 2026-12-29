@@ -171,6 +171,15 @@ h1, h2, h3 {
     font-size: 12px;
     margin: 2px;
 }
+
+/* COMPACT EXECUTIVE DASHBOARD CHART CARDS */
+div[data-testid="stPlotlyChart"] {
+    background: #FFFFFF;
+    border: 1px solid #D9E9DD;
+    border-radius: 10px;
+    padding: 3px;
+    margin-bottom: 4px;
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -610,10 +619,12 @@ def show_table(df, title):
         st.dataframe(styled, width="stretch", hide_index=True)
 
 
-def show_chart(df, column, title):
+def show_chart(df, column, title, height=230):
+    """Render a compact status chart while preserving the dashboard colour mapping."""
     if df is None or df.empty or column not in df.columns:
-        st.warning("Chart unavailable: matching data was not detected.")
+        st.info(f"{title}: chart unavailable because matching data was not detected.")
         return
+
     counts = df[column].fillna("Data Missing").astype(str).value_counts().reset_index()
     counts.columns = ["Status", "Count"]
     color_map = {
@@ -627,9 +638,21 @@ def show_chart(df, column, title):
         "Change Detected": AMBER, "No Quantity Change": GREEN,
         "Data Missing": "#78909C"
     }
-    fig = px.bar(counts, x="Status", y="Count", color="Status", text="Count", title=title, color_discrete_map=color_map)
-    fig.update_layout(plot_bgcolor="white", paper_bgcolor="white", font_color=DARK)
-    st.plotly_chart(fig, width="stretch")
+    fig = px.bar(
+        counts, x="Status", y="Count", color="Status", text="Count",
+        title=title, color_discrete_map=color_map
+    )
+    fig.update_traces(textposition="outside", cliponaxis=False)
+    fig.update_layout(
+        height=height,
+        margin=dict(l=8, r=8, t=42, b=8),
+        plot_bgcolor="white", paper_bgcolor="white", font_color=DARK,
+        font=dict(size=10), title=dict(font=dict(size=13)),
+        showlegend=False,
+        xaxis=dict(title=None, tickfont=dict(size=9)),
+        yaxis=dict(title=None, tickfont=dict(size=9), automargin=True)
+    )
+    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
 
 
 def build_results(data, erp_sheets):
@@ -805,44 +828,75 @@ if page == "Executive Dashboard":
                 else:
                     st.markdown(f"<div style='background:#E4F5E9;border-left:5px solid {GREEN};padding:12px;border-radius:10px;margin:4px 0 10px 0;color:#176B35'><b>{label}</b><br><span style='font-size:25px;font-weight:800'>0</span> <span>risk record(s)</span></div>", unsafe_allow_html=True)
 
-        # Portfolio-level charts
+        # Compact 3-column chart grid: two portfolio charts + seven module charts.
         st.divider()
         st.subheader("Integrated Risk & Performance Overview")
-        ch1, ch2 = st.columns([1, 1.35])
-        with ch1:
+
+        # Row 1: portfolio charts and BOM comparison.
+        chart_row_1 = st.columns(3, gap="small")
+        with chart_row_1[0]:
             if not alerts.empty:
-                priority_counts = alerts["Priority"].value_counts().reindex(["Critical", "High", "Medium", "Low", "Unclassified"], fill_value=0).reset_index()
+                priority_counts = alerts["Priority"].value_counts().reindex(
+                    ["Critical", "High", "Medium", "Low", "Unclassified"], fill_value=0
+                ).reset_index()
                 priority_counts.columns = ["Priority", "Records"]
-                fig = px.pie(priority_counts, names="Priority", values="Records", hole=.62,
-                             color="Priority", color_discrete_map={"Critical":"#7F0000","High":RED,"Medium":AMBER,"Low":GREEN,"Unclassified":"#78909C"})
-                fig.update_traces(textposition="inside", textinfo="percent+label", marker=dict(line=dict(color="white", width=2)))
-                fig.update_layout(title="Priority Distribution", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", margin=dict(t=55,b=10,l=10,r=10), legend_title_text="")
-                st.plotly_chart(fig, width="stretch")
+                fig = px.pie(
+                    priority_counts, names="Priority", values="Records", hole=.58,
+                    color="Priority",
+                    color_discrete_map={"Critical": "#7F0000", "High": RED, "Medium": AMBER, "Low": GREEN, "Unclassified": "#78909C"}
+                )
+                fig.update_traces(
+                    textposition="inside", textinfo="percent+label",
+                    marker=dict(line=dict(color="white", width=2))
+                )
+                fig.update_layout(
+                    height=230, title="Priority Distribution", showlegend=False,
+                    paper_bgcolor="white", plot_bgcolor="white",
+                    margin=dict(t=42, b=8, l=8, r=8), font=dict(size=10)
+                )
+                st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
             else:
-                st.info("Priority chart will appear when mapped records are available.")
-        with ch2:
+                st.info("Priority distribution will appear when mapped records are available.")
+
+        with chart_row_1[1]:
             if not alerts.empty:
                 area_counts = alerts.groupby(["Area", "Priority"]).size().reset_index(name="Records")
-                fig = px.bar(area_counts, x="Area", y="Records", color="Priority", barmode="stack",
-                             color_discrete_map={"Critical":"#7F0000","High":RED,"Medium":AMBER,"Low":GREEN,"Unclassified":"#78909C"},
-                             title="Risk and Healthy Records by Functional Area")
-                fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="white", margin=dict(t=55,b=10,l=10,r=10), xaxis_title="", yaxis_title="Records", legend_title_text="Priority")
-                st.plotly_chart(fig, width="stretch")
+                fig = px.bar(
+                    area_counts, x="Area", y="Records", color="Priority", barmode="stack",
+                    color_discrete_map={"Critical": "#7F0000", "High": RED, "Medium": AMBER, "Low": GREEN, "Unclassified": "#78909C"},
+                    title="Risk by Functional Area"
+                )
+                fig.update_layout(
+                    height=230, paper_bgcolor="white", plot_bgcolor="white",
+                    margin=dict(t=42, b=8, l=8, r=8),
+                    xaxis_title="", yaxis_title="Records", font=dict(size=9),
+                    title=dict(font=dict(size=13)), legend_title_text=""
+                )
+                st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
             else:
                 st.info("Area comparison will appear when mapped records are available.")
 
-        # Detailed seven visualisations
-        st.divider(); st.subheader("PLM–ERP Intelligence Modules")
-        c1, c2 = st.columns(2)
-        with c1: show_chart(bom, "BOM_Status", "1. EBOM–MBOM Matching")
-        with c2: show_chart(inventory, "Inventory_Risk", "2. Inventory Stock Position")
-        c3, c4 = st.columns(2)
-        with c3: show_chart(mrp, "MRP_Status", "3. MRP Material Shortages")
-        with c4: show_chart(purchase, "Delivery_Risk", "4. Purchase Order Delivery Risk")
-        c5, c6 = st.columns(2)
-        with c5: show_chart(eco, "ECO_Impact", "5. Engineering Change Impact")
-        with c6: show_chart(supplier, "Supplier_Risk", "6. Supplier Performance")
-        show_chart(production, "Production_Risk", "7. Production Schedule Risk")
+        with chart_row_1[2]:
+            show_chart(bom, "BOM_Status", "1. EBOM–MBOM Matching")
+
+        # Rows 2 and 3: six remaining functional module charts.
+        module_chart_rows = [
+            [
+                (inventory, "Inventory_Risk", "2. Inventory Stock Position"),
+                (mrp, "MRP_Status", "3. MRP Material Shortages"),
+                (purchase, "Delivery_Risk", "4. Purchase Order Delivery Risk")
+            ],
+            [
+                (eco, "ECO_Impact", "5. Engineering Change Impact"),
+                (supplier, "Supplier_Risk", "6. Supplier Performance"),
+                (production, "Production_Risk", "7. Production Schedule Risk")
+            ]
+        ]
+        for chart_row in module_chart_rows:
+            columns = st.columns(3, gap="small")
+            for col, (chart_df, chart_column, chart_title) in zip(columns, chart_row):
+                with col:
+                    show_chart(chart_df, chart_column, chart_title)
 
         # Priority queue with explicit colour coding
         st.divider(); st.subheader("Priority Action Queue")
