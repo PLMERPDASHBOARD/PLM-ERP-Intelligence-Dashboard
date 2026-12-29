@@ -72,15 +72,32 @@ div[data-testid="stMetric"] {
     box-shadow: 0 3px 12px rgba(27, 94, 59, 0.06);
 }
 
-/* LIGHT GREEN SIDEBAR */
+/* LIGHT GREEN SIDEBAR AND CLEAR NAVIGATION */
 section[data-testid="stSidebar"] {
-    background: #E6F1E8;
+    background: linear-gradient(180deg, #E6F1E8 0%, #F1F7F2 100%);
     border-right: 1px solid #D2E4D6;
 }
 
 section[data-testid="stSidebar"] label,
-section[data-testid="stSidebar"] p {
+section[data-testid="stSidebar"] p,
+section[data-testid="stSidebar"] span {
     color: #17452D;
+}
+
+section[data-testid="stSidebar"] [data-testid="stRadio"] > label {
+    color: #17452D;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+}
+
+section[data-testid="stSidebar"] [role="radiogroup"] label {
+    padding: 7px 9px;
+    border-radius: 8px;
+    margin: 2px 0;
+}
+
+section[data-testid="stSidebar"] [role="radiogroup"] label:hover {
+    background: #D7EADB;
 }
 
 /* GREEN BUTTONS */
@@ -118,12 +135,31 @@ h1, h2, h3 {
     color: #17452D;
 }
 
+/* REPORT AND SECTION POLISH */
+[data-testid="stExpander"] {
+    border: 1px solid #D9E9DD;
+    border-radius: 11px;
+    background: rgba(255, 255, 255, 0.72);
+}
+
+[data-testid="stDataFrame"] {
+    border: 1px solid #D9E9DD;
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.stCaption {
+    color: #52745D;
+}
+
 /* FOOTER */
 .footer {
     text-align: center;
     color: #52745D;
     padding: 24px 10px;
     font-size: 12px;
+    border-top: 1px solid #D9E9DD;
+    margin-top: 28px;
 }
 
 /* STATUS PILL STRUCTURE PRESERVED */
@@ -222,7 +258,11 @@ def build_all_tables_excel(tables):
         worksheet.merge_cells(start_row=1, start_column=1, end_row=1, end_column=6)
         worksheet.row_dimensions[1].height = 28
 
-        current_row = 3
+        worksheet.cell(row=2, column=1, value=f"Workbook generated: {datetime.now().strftime('%d %b %Y, %H:%M:%S')}")
+        worksheet.cell(row=2, column=1).font = Font(italic=True, size=10, color="52745D")
+        worksheet.merge_cells(start_row=2, start_column=1, end_row=2, end_column=6)
+
+        current_row = 4
         for name in ordered_names:
             records = tables.get(name, [])
             frame = pd.DataFrame(records if records is not None else [])
@@ -887,19 +927,24 @@ elif page == "Saved Reports & History":
                 try:
                     saved_metrics = json.loads(row[4] or "{}")
                     saved_tables = json.loads(row[5] or "{}")
-                    st.subheader("Saved KPIs"); metric(list(saved_metrics.items()))
-                    st.subheader("Saved Tables")
-                    for name, records in saved_tables.items():
-                        with st.expander(name): st.dataframe(pd.DataFrame(records), width="stretch")
+                    st.subheader("Saved KPIs")
+                    metric(list(saved_metrics.items()))
                     if saved_tables:
+                        st.subheader("Export All Saved Tables")
+                        st.caption("Download the seven available analysis tables together in one formatted Excel worksheet.")
                         all_tables_excel = build_all_tables_excel(saved_tables)
                         st.download_button(
                             "Download All Reports (Excel)",
                             data=all_tables_excel,
                             file_name=f"{selected_id}_All_Reports.xlsx",
                             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            key=f"download_all_reports_{selected_id}"
+                            key=f"download_all_reports_{selected_id}",
+                            help="Exports all saved analysis tables vertically in one worksheet."
                         )
+                    st.subheader("Saved Tables")
+                    for name, records in saved_tables.items():
+                        with st.expander(name):
+                            st.dataframe(pd.DataFrame(records), width="stretch")
                 except Exception as exc:
                     st.error(f"Could not read report: {exc}")
                 c1, c2 = st.columns(2)
