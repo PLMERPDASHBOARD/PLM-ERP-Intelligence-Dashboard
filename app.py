@@ -14,6 +14,58 @@ import os
 import re
 from datetime import datetime, date
 
+
+# ============================================================
+# DOWNLOAD ATTRIBUTION
+# ============================================================
+AUTHOR_NAME = "TEJESHWINI KALEKAR"
+AUTHOR_FILE_PREFIX = "TEJESHWINI_KALEKAR"
+
+def branded_filename(filename):
+    """Add dashboard developer attribution to every exported filename."""
+    base = os.path.basename(str(filename or "download"))
+    if not base.startswith(AUTHOR_FILE_PREFIX):
+        base = f"{AUTHOR_FILE_PREFIX}_{base}"
+    return base
+
+def add_excel_attribution(file_bytes):
+    """Embed developer attribution in an .xlsx workbook without changing its data sheets."""
+    try:
+        from openpyxl import load_workbook
+        source = io.BytesIO(file_bytes.getvalue() if hasattr(file_bytes, "getvalue") else file_bytes)
+        workbook = load_workbook(source)
+        workbook.properties.creator = AUTHOR_NAME
+        workbook.properties.lastModifiedBy = AUTHOR_NAME
+        workbook.properties.description = (
+            "PLM-ERP Intelligence Dashboard export. Dashboard developed by " + AUTHOR_NAME + "."
+        )
+        sheet_name = "Dashboard Attribution"
+        if sheet_name in workbook.sheetnames:
+            del workbook[sheet_name]
+        sheet = workbook.create_sheet(sheet_name)
+        sheet["A1"] = "PLM–ERP INTELLIGENCE DASHBOARD"
+        sheet["A2"] = "Developed by"
+        sheet["B2"] = AUTHOR_NAME
+        sheet["A3"] = "Attribution"
+        sheet["B3"] = "Dashboard design, analysis workflow and export generated using the dashboard developed by TEJESHWINI KALEKAR."
+        sheet["A4"] = "Generated on"
+        sheet["B4"] = datetime.now().strftime("%d %b %Y, %H:%M:%S")
+        sheet.column_dimensions["A"].width = 24
+        sheet.column_dimensions["B"].width = 105
+        from openpyxl.styles import Font, PatternFill, Alignment
+        for cell in sheet[1]:
+            cell.font = Font(bold=True, color="FFFFFF", size=14)
+            cell.fill = PatternFill("solid", fgColor="1B5E3B")
+        for row in range(2, 5):
+            sheet.cell(row=row, column=1).font = Font(bold=True, color="1B5E3B")
+            sheet.cell(row=row, column=2).alignment = Alignment(wrap_text=True, vertical="top")
+        output = io.BytesIO()
+        workbook.save(output)
+        return output.getvalue()
+    except Exception:
+        # Keep legacy .xls or unreadable workbook downloads available; filename remains branded.
+        return file_bytes.getvalue() if hasattr(file_bytes, "getvalue") else file_bytes
+
 # ============================================================
 # PAGE CONFIGURATION
 # ============================================================
@@ -960,7 +1012,7 @@ elif page == "Data Explorer":
         df = data[source]
         show_table(df, source)
         if not df.empty:
-            st.download_button("Download CSV", data=df.to_csv(index=False).encode("utf-8"), file_name=f"{source}.csv", mime="text/csv")
+            st.download_button("Download CSV", data=df.to_csv(index=False).encode("utf-8"), file_name=branded_filename(f"{source}.csv"), mime="text/csv")
 
 # ============================================================
 # SAVED REPORTS & HISTORY
@@ -989,8 +1041,8 @@ elif page == "Saved Reports & History":
                         all_tables_excel = build_all_tables_excel(saved_tables)
                         st.download_button(
                             "Download All Reports (Excel)",
-                            data=all_tables_excel,
-                            file_name=f"{selected_id}_All_Reports.xlsx",
+                            data=add_excel_attribution(all_tables_excel),
+                            file_name=branded_filename(f"{selected_id}_All_Reports.xlsx"),
                             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                             key=f"download_all_reports_{selected_id}",
                             help="Exports all saved analysis tables vertically in one worksheet."
@@ -1003,9 +1055,9 @@ elif page == "Saved Reports & History":
                     st.error(f"Could not read report: {exc}")
                 c1, c2 = st.columns(2)
                 with c1:
-                    if row[6]: st.download_button("Download PLM Workbook", data=row[6], file_name=row[2])
+                    if row[6]: st.download_button("Download PLM Workbook", data=add_excel_attribution(row[6]) if str(row[2]).lower().endswith(".xlsx") else row[6], file_name=branded_filename(row[2]))
                 with c2:
-                    if row[7]: st.download_button("Download ERP Workbook", data=row[7], file_name=row[3])
+                    if row[7]: st.download_button("Download ERP Workbook", data=add_excel_attribution(row[7]) if str(row[3]).lower().endswith(".xlsx") else row[7], file_name=branded_filename(row[3]))
                 if st.checkbox("Confirm report deletion"):
                     if st.button("Delete Report"):
                         delete_report(selected_id); st.success("Report deleted."); st.rerun()
