@@ -28,16 +28,113 @@ PRODUCT_ID = "GBX-001"
 
 st.markdown("""
 <style>
-.stApp {background:linear-gradient(180deg,#F4F7FB 0%,#EEF3F8 100%);}
-.block-container {padding-top:1.3rem;padding-bottom:2rem;max-width:1500px;}
-.dashboard-header {background:linear-gradient(110deg,#142B4A 0%,#174E73 55%,#087E8B 100%);padding:28px 32px;border-radius:18px;color:white;margin-bottom:22px;box-shadow:0 8px 24px rgba(20,43,74,.16);}
-.dashboard-header h1 {color:white;font-size:2rem;letter-spacing:.4px;margin-bottom:6px;}
-.dashboard-header p {color:#E8F3FA;margin:3px 0;}
-div[data-testid="stMetric"] {background:white;border:1px solid #DCE5EF;border-left:5px solid #1565C0;padding:15px 16px;border-radius:13px;box-shadow:0 3px 12px rgba(27,55,85,.06);}
-[data-testid="stVerticalBlockBorderWrapper"] {border-radius:14px;}
-section[data-testid="stSidebar"] {background:#EAF0F6;}
-.footer {text-align:center;color:#607D8B;padding:24px 10px;font-size:12px;}
-.status-pill {display:inline-block;padding:5px 10px;border-radius:20px;font-weight:700;font-size:12px;margin:2px;}
+/* LIGHT GREEN PAGE BACKGROUND */
+.stApp {
+    background: linear-gradient(180deg, #F4FAF5 0%, #EDF5EF 100%);
+}
+
+/* MAIN CONTENT SPACING */
+.block-container {
+    padding-top: 1.3rem;
+    padding-bottom: 2rem;
+    max-width: 1500px;
+}
+
+/* FOREST GREEN DASHBOARD HEADER */
+.dashboard-header {
+    background: linear-gradient(110deg, #123D2A 0%, #1B5E3B 55%, #388E5B 100%);
+    padding: 28px 32px;
+    border-radius: 18px;
+    color: white;
+    margin-bottom: 22px;
+    box-shadow: 0 8px 24px rgba(27, 94, 59, 0.16);
+}
+
+.dashboard-header h1 {
+    color: white;
+    font-size: 2rem;
+    letter-spacing: 0.4px;
+    margin-bottom: 6px;
+}
+
+.dashboard-header p {
+    color: #E5F3E9;
+    margin: 3px 0;
+}
+
+/* WHITE KPI / METRIC CARDS */
+div[data-testid="stMetric"] {
+    background: white;
+    border: 1px solid #D9E9DD;
+    border-left: 5px solid #2E7D4F;
+    padding: 15px 16px;
+    border-radius: 13px;
+    box-shadow: 0 3px 12px rgba(27, 94, 59, 0.06);
+}
+
+/* LIGHT GREEN SIDEBAR */
+section[data-testid="stSidebar"] {
+    background: #E6F1E8;
+    border-right: 1px solid #D2E4D6;
+}
+
+section[data-testid="stSidebar"] label,
+section[data-testid="stSidebar"] p {
+    color: #17452D;
+}
+
+/* GREEN BUTTONS */
+.stButton > button,
+.stDownloadButton > button {
+    background: #267447;
+    color: white;
+    border: 1px solid #267447;
+    border-radius: 9px;
+    font-weight: 600;
+}
+
+.stButton > button:hover,
+.stDownloadButton > button:hover {
+    background: #185B35;
+    color: white;
+    border-color: #185B35;
+}
+
+/* INPUT FIELDS */
+.stTextInput input,
+.stNumberInput input,
+.stSelectbox div[data-baseweb="select"] {
+    border-radius: 8px;
+}
+
+/* SECTION CONTAINERS */
+[data-testid="stVerticalBlockBorderWrapper"] {
+    border-radius: 14px;
+    border-color: #D9E9DD;
+}
+
+/* HEADINGS */
+h1, h2, h3 {
+    color: #17452D;
+}
+
+/* FOOTER */
+.footer {
+    text-align: center;
+    color: #52745D;
+    padding: 24px 10px;
+    font-size: 12px;
+}
+
+/* STATUS PILL STRUCTURE PRESERVED */
+.status-pill {
+    display: inline-block;
+    padding: 5px 10px;
+    border-radius: 20px;
+    font-weight: 700;
+    font-size: 12px;
+    margin: 2px;
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -431,7 +528,7 @@ st.markdown("""
 <div class="dashboard-header">
 <h1>📊 PLM–ERP INTELLIGENCE DASHBOARD</h1>
 <p>Engineering Change | Material Planning | Procurement | Production</p>
-<p><b>Developed by TEJESHWNI KALEKAR</b></p>
+<p><b>Developed by TEJESHWINI KALEKAR</b></p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -729,5 +826,5 @@ elif page == "Saved Reports & History":
 # FOOTER
 # ============================================================
 st.markdown("""
-<div class="footer">PLM–ERP Intelligence Dashboard | Developed by TEJESHWNI KALEKAR</div>
+<div class="footer">PLM–ERP Intelligence Dashboard | Developed by TEJESHWINI KALEKAR</div>
 """, unsafe_allow_html=True)
