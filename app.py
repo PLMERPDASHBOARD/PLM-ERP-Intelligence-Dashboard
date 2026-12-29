@@ -194,6 +194,88 @@ def load_report(report_id):
 def delete_report(report_id):
     conn = get_connection(); conn.execute("DELETE FROM reports WHERE report_id=?", (report_id,)); conn.commit(); conn.close()
 
+
+def build_all_tables_excel(tables):
+    """Create one Excel worksheet containing all saved report tables vertically."""
+    output = io.BytesIO()
+    preferred_order = ["BOM", "Inventory", "MRP", "Purchase", "ECO", "Supplier", "Production"]
+    ordered_names = [name for name in preferred_order if name in tables]
+    ordered_names.extend(name for name in tables if name not in ordered_names)
+
+    with pd.ExcelWriter(output, engine="openpyxl") as writer:
+        sheet_name = "All Saved Tables"
+        workbook = writer.book
+        worksheet = workbook.create_sheet(sheet_name)
+        if "Sheet" in workbook.sheetnames:
+            del workbook["Sheet"]
+
+        from openpyxl.styles import Font, PatternFill, Border, Side, Alignment
+
+        dark_green = "1B5E3B"
+        pale_green = "E6F1E8"
+        white = "FFFFFF"
+        thin_green = Side(style="thin", color="D9E9DD")
+
+        worksheet.cell(row=1, column=1, value="PLM–ERP Intelligence Dashboard | Saved Report Tables")
+        worksheet.cell(row=1, column=1).font = Font(bold=True, size=16, color=white)
+        worksheet.cell(row=1, column=1).fill = PatternFill("solid", fgColor=dark_green)
+        worksheet.merge_cells(start_row=1, start_column=1, end_row=1, end_column=6)
+        worksheet.row_dimensions[1].height = 28
+
+        current_row = 3
+        for name in ordered_names:
+            records = tables.get(name, [])
+            frame = pd.DataFrame(records if records is not None else [])
+
+            heading = worksheet.cell(row=current_row, column=1, value=str(name))
+            heading.font = Font(bold=True, size=12, color=white)
+            heading.fill = PatternFill("solid", fgColor=dark_green)
+            heading.alignment = Alignment(vertical="center")
+            worksheet.merge_cells(start_row=current_row, start_column=1,
+                                  end_row=current_row, end_column=max(1, len(frame.columns)))
+            worksheet.row_dimensions[current_row].height = 22
+            current_row += 1
+
+            if frame.empty and len(frame.columns) == 0:
+                worksheet.cell(row=current_row, column=1, value="No records available")
+                current_row += 2
+                continue
+
+            frame.to_excel(writer, sheet_name=sheet_name, startrow=current_row - 1, index=False)
+            header_row = current_row
+            for cell in worksheet[header_row]:
+                cell.font = Font(bold=True, color=dark_green)
+                cell.fill = PatternFill("solid", fgColor=pale_green)
+                cell.border = Border(bottom=thin_green)
+                cell.alignment = Alignment(vertical="center", wrap_text=True)
+
+            for row_cells in worksheet.iter_rows(min_row=header_row + 1,
+                                                  max_row=header_row + len(frame),
+                                                  max_col=len(frame.columns)):
+                for cell in row_cells:
+                    cell.border = Border(bottom=thin_green)
+                    cell.alignment = Alignment(vertical="top", wrap_text=True)
+
+            for column_cells in worksheet.iter_cols(min_col=1, max_col=len(frame.columns),
+                                                     min_row=header_row,
+                                                     max_row=header_row + len(frame)):
+                column_letter = column_cells[0].column_letter
+                max_length = max((len(str(cell.value)) if cell.value is not None else 0)
+                                 for cell in column_cells)
+                worksheet.column_dimensions[column_letter].width = min(max(max_length + 2, 12), 42)
+
+            current_row = header_row + len(frame) + 3
+
+        worksheet.freeze_panes = "A4"
+        worksheet.sheet_view.showGridLines = False
+        worksheet.sheet_properties.pageSetUpPr.fitToPage = True
+        worksheet.page_setup.fitToWidth = 1
+        worksheet.page_setup.fitToHeight = 0
+        worksheet.sheet_properties.outlinePr.summaryBelow = True
+
+    output.seek(0)
+    return output.getvalue()
+
 # ============================================================
 # WORKBOOK / COLUMN DETECTION
 # ============================================================
@@ -809,6 +891,15 @@ elif page == "Saved Reports & History":
                     st.subheader("Saved Tables")
                     for name, records in saved_tables.items():
                         with st.expander(name): st.dataframe(pd.DataFrame(records), width="stretch")
+                    if saved_tables:
+                        all_tables_excel = build_all_tables_excel(saved_tables)
+                        st.download_button(
+                            "Download All Reports (Excel)",
+                            data=all_tables_excel,
+                            file_name=f"{selected_id}_All_Reports.xlsx",
+                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            key=f"download_all_reports_{selected_id}"
+                        )
                 except Exception as exc:
                     st.error(f"Could not read report: {exc}")
                 c1, c2 = st.columns(2)
